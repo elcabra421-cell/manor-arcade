@@ -1,0 +1,62 @@
+{
+  "favorites": [
+    {
+      "title": "Hot Wheels - Beat That!",
+      "system": "PlayStation 2",
+      "rom": "roms\\ps2\\Hot Wheels - Beat That!.iso",
+      "cover": "assets\\covers\\ps2\\Hot Wheels - Beat That!.jpg",
+      "added": "2026-06-18T21:06:36.771557"
+    },
+    {
+      "title": "Super Mario 64 (USA)",
+      "system": "Nintendo 64",
+      "rom": "roms\\n64\\Super Mario 64 (USA).z64",
+      "cover": "assets\\covers\\n64\\Super Mario 64 (USA).jpg",
+      "added": "2026-06-18T21:06:40.380216"
+    },
+    {
+      "title": "Pac-Man World 2",
+      "system": "Recientes",
+      "rom": "roms\\ps2\\Pac-Man World 2.iso",
+      "cover": "assets\\covers\\ps2\\Pac-Man World 2.png",
+      "added": "2026-06-18T21:06:48.133270"
+    }
+  ],
+  "history": [
+    {
+      "title": "Hot Wheels - Beat That !",
+      "system": "PlayStation 2",
+      "rom": "roms\\ps2\\Hot Wheels - Beat That!.iso",
+      "cover": "assets\\covers\\ps2\\Hot Wheels - Beat That!.jpg",
+      "last_played": "2026-06-18T21:06:59.583640"
+    },
+    {
+      "title": "ActRaiser 2",
+      "system": "Super Nintendo",
+      "rom": "roms\\snes\\Adventures of Kid Kleets.smc",
+      "cover": null,
+      "last_played": "2026-06-10T22:29:25.074039"
+    },
+    {
+      "title": "100 Games in 1",
+      "system": "Nintendo",
+      "rom": "roms\\nes\\100 Games in 1.nes",
+      "cover": null,
+      "last_played": "2026-06-10T22:29:15.381885"
+    },
+    {
+      "title": "Adventures of Lolo 3",
+      "system": "Nintendo",
+      "rom": "roms\\nes\\Adventures of Lolo 3.nes",
+      "cover": null,
+      "last_played": "2026-06-10T22:27:06.910737"
+    },
+    {
+      "title": "Pac-Man World 2",
+      "system": "PlayStation 2",
+      "rom": "roms\\ps2\\Pac-Man World 2.iso",
+      "cover": "assets\\covers\\ps2\\Pac-Man World 2.png",
+      "last_played": "2026-06-10T19:15:03.202556"
+    }
+  ]
+}

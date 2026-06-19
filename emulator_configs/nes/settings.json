@@ -1,0 +1,23 @@
+{
+  "VideoConfig": {
+    "VideoDriver": "Direct3D11",
+    "FullscreenMode": true,
+    "UseExclusiveFullscreen": false,
+    "FullscreenResolution": "Auto",
+    "ScaleMode": "Fit",
+    "AspectRatio": "Auto"
+  },
+  "AudioConfig": {
+    "AudioDriver": "DirectSound",
+    "MasterVolume": 100,
+    "Mute": false
+  },
+  "Preferences": {
+    "SaveFolderOverride": "..\\..\\saves\\nes",
+    "ScreenshotFolder": "..\\..\\screenshots\\nes",
+    "AutoLoadLastGame": false,
+    "ShowFPS": false,
+    "RunInBackground": false,
+    "PauseWhenInBackground": true
+  }
+}

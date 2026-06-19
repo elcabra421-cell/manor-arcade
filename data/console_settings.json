@@ -1,0 +1,40 @@
+{
+  "ps2": {
+    "resolution": 3,
+    "aspect": "16:9",
+    "bilinear": true,
+    "anisotropic": "8x",
+    "stretch": true,
+    "vsync": false,
+    "fullscreen": true,
+    "skip_bios": true
+  },
+  "ps1": {
+    "resolution": 8,
+    "aspect": "16:9",
+    "bilinear": true,
+    "true_color": true,
+    "vsync": false,
+    "fullscreen": true,
+    "skip_bios": true
+  },
+  "snes": {
+    "fullscreen": true,
+    "bilinear": true,
+    "aspect": "16:9",
+    "monitor": "Monitor 1"
+  },
+  "psp": {
+    "resolution": 3,
+    "fullscreen": true,
+    "vsync": false,
+    "anisotropic": "4"
+  },
+  "wii": {
+    "resolution": 2,
+    "bilinear": true,
+    "fullscreen": true,
+    "skip_bios": true,
+    "monitor": "Monitor 1"
+  }
+}
