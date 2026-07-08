@@ -1,16 +1,9 @@
-# Ignorar entornos virtuales de Python
-venv/
-.venv/
+﻿*.zip
+dist/
+assets/covers/
+assets/videos/
+roms/
+data/
+emulators/
 __pycache__/
 *.pyc
-
-# Ignorar dependencias pesadas y ejecutables
-emulators/
-bios/
-
-# Ignorar las colecciones de juegos
-roms/
-
-# Ignorar archivos del sistema o configuraciones locales de VS Code / editores
-.vscode/
-.idea/
