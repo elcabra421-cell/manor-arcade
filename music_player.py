@@ -78,11 +78,11 @@ class MusicPlayer:
         self._player.stop()
 
     def pause_for_game(self):
-        """Pausa la música al lanzar un juego/emulador."""
-        self._was_playing_before_pause = (
-            self._player.playbackState() == QMediaPlayer.PlaybackState.PlayingState)
-        if self._was_playing_before_pause:
+        """Pausa la música al lanzar un juego/emulador. Idempotente — safe si se llama varias veces."""
+        if self._player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            self._was_playing_before_pause = True
             self._player.pause()
+        # Si ya está pausada/detenida no sobrescribe el flag
 
     def resume_after_game(self):
         """Reanuda la música al volver del emulador, si estaba sonando."""

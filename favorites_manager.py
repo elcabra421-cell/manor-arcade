@@ -88,3 +88,27 @@ def clear_history():
     data = _load()
     data["history"] = []
     _save(data)
+
+
+# ── AJUSTES POR JUEGO ─────────────────────────────────────────────────────────
+
+def get_game_settings(rom_path: str) -> dict:
+    """Retorna ajustes específicos guardados para este juego (puede ser {})."""
+    data = _load()
+    return data.get("game_settings", {}).get(rom_path, {})
+
+
+def save_game_settings(rom_path: str, settings: dict):
+    """Guarda (o sobreescribe) los ajustes de un juego. settings={} los borra."""
+    data = _load()
+    if "game_settings" not in data:
+        data["game_settings"] = {}
+    if settings:
+        data["game_settings"][rom_path] = settings
+    else:
+        data["game_settings"].pop(rom_path, None)
+    _save(data)
+
+
+def has_game_settings(rom_path: str) -> bool:
+    return bool(get_game_settings(rom_path))

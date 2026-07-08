@@ -20,8 +20,9 @@ class GamepadReader(QThread):
 
     def __init__(self):
         super().__init__()
-        self.running       = True
+        self.running        = True
         self.last_move_time = 0
+        self._kill_combo_active = False   # evita disparar kill en bucle
 
     def stop(self):
         self.running = False
@@ -71,19 +72,19 @@ class GamepadReader(QThread):
                         if   event.button == 0:  self.button_signal.emit("ACCEPT")
                         elif event.button == 1:  self.button_signal.emit("BACK")
                         elif event.button == 3:  self.button_signal.emit("FAVORITE")
+                        elif event.button == 6:  self.button_signal.emit("MENU")
                         elif event.button == 9:  self.button_signal.emit("PREV_SYSTEM")
                         elif event.button == 10: self.button_signal.emit("NEXT_SYSTEM")
-                        elif event.button == 6:  self.button_signal.emit("MENU")
 
-                    # START (6) + SELECT (4) simultáneos = cerrar juego
-                    # Funciona aunque Manor Arcade esté minimizado
+                    # OPTIONS (6) + SELECT (4) simultáneos = cerrar juego
+                    # Solo se dispara UNA vez por pulsación (flanco de subida)
                     if joystick and joystick.get_numbuttons() > 6:
-                        if joystick.get_button(4) and joystick.get_button(6):
+                        combo_held = joystick.get_button(4) and joystick.get_button(6)
+                        if combo_held and not self._kill_combo_active:
+                            self._kill_combo_active = True
                             self.button_signal.emit("KILL_GAME")
-                            # Matar proceso activo directamente
                             try:
                                 import subprocess
-                                # Mata cualquier emulador conocido que esté corriendo
                                 EMULATORS = [
                                     "PPSSPPWindows64.exe", "pcsx2-qt.exe",
                                     "duckstation-qt-x64-ReleaseLTCG.exe",
@@ -91,14 +92,17 @@ class GamepadReader(QThread):
                                     "Mesen.exe", "Dolphin.exe",
                                     "melonDS.exe", "mGBA.exe", "flycast.exe"
                                 ]
+                                _NO_WIN = 0x08000000  # CREATE_NO_WINDOW
                                 for exe in EMULATORS:
                                     subprocess.run(
                                         ["taskkill", "/F", "/IM", exe],
-                                        capture_output=True
+                                        capture_output=True,
+                                        creationflags=_NO_WIN
                                     )
                             except Exception as e:
                                 print(f"[MANDO] Error al cerrar emulador: {e}")
-                            time.sleep(1)  # Evitar múltiples kills
+                        elif not combo_held:
+                            self._kill_combo_active = False  # reset al soltar
 
                 if joystick is None:
                     continue
@@ -124,7 +128,7 @@ class GamepadReader(QThread):
                         elif hx == -1: direction = "LEFT"
                         elif hx ==  1: direction = "RIGHT"
 
-                    # Cruceta como botones (DualSense estándar)
+                    # Cruceta como botones (DualSense/DS4 raw: D-pad en 11-14)
                     if not direction and joystick.get_numbuttons() >= 15:
                         if   joystick.get_button(11): direction = "UP"
                         elif joystick.get_button(12): direction = "DOWN"

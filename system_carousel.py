@@ -10,9 +10,9 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtGui import (
     QPixmap, QPainter, QColor, QLinearGradient, QRadialGradient,
-    QBrush, QPainterPath, QPen
+    QBrush, QPainterPath, QPen, QFont
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QRectF
+from PyQt6.QtCore import Qt, pyqtSignal, QTimer, QRectF, QRect
 from theme_manager import THEME
 
 # ── Paleta por sistema ────────────────────────────────────────────────────────
@@ -130,8 +130,8 @@ class SystemCard(QFrame):
                 )
             else:
                 self._icon_lbl.setStyleSheet(
-                    f"color: {color}CC; font-size: 19px; font-weight: 900;"
-                    f" background: transparent; letter-spacing: 1.5px;"
+                    f"color: #FFFFFF; font-size: 19px; font-weight: 900;"
+                    f" background: transparent; letter-spacing: 1.5px; opacity: 0.75;"
                 )
 
     def _refresh_labels(self, active: bool):
@@ -146,11 +146,11 @@ class SystemCard(QFrame):
             )
         else:
             self._name_lbl.setStyleSheet(
-                "color: rgba(255,255,255,0.50); font-size: 8px; font-weight: 700;"
+                "color: rgba(255,255,255,0.70); font-size: 8px; font-weight: 700;"
                 " letter-spacing: 1px; background: transparent;"
             )
             self._count_lbl.setStyleSheet(
-                "color: rgba(255,255,255,0.28); font-size: 9px; background: transparent;"
+                "color: rgba(255,255,255,0.45); font-size: 9px; background: transparent;"
             )
 
     def update_count(self, count: int):
@@ -193,14 +193,14 @@ class SystemCard(QFrame):
             c1 = QColor(c1h); c1.setAlpha(220)
             c2 = QColor(c2h); c2.setAlpha(240)
         else:
-            c1 = QColor(c1h); c1.setAlpha(60)
-            c2 = QColor(c2h); c2.setAlpha(90)
+            c1 = QColor(c1h); c1.setAlpha(130)
+            c2 = QColor(c2h); c2.setAlpha(160)
         grad.setColorAt(0.0, c1)
         grad.setColorAt(1.0, c2)
         p.fillRect(r, QBrush(grad))
 
         # Capa oscura base para que el texto sea legible
-        dark = QColor(0, 0, 0, 100 if self._selected else 155)
+        dark = QColor(0, 0, 0, 80 if self._selected else 120)
         p.fillRect(r, QBrush(dark))
 
         # Brillo esquina superior (shimmer)
@@ -361,3 +361,262 @@ class SystemCarousel(QWidget):
         cx   = card.x() + card.width() // 2
         vw   = self._scroll.viewport().width()
         sb.setValue(cx - vw // 2)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# SIDEBAR VERTICAL — reemplaza el carrusel horizontal
+# ══════════════════════════════════════════════════════════════════════════════
+
+SYSTEM_DISPLAY_NAMES = {
+    "favorites": "Favoritos",
+    "recent":    "Recientes",
+    "ps2":       "PlayStation 2",
+    "ps1":       "PlayStation",
+    "n64":       "Nintendo 64",
+    "snes":      "Super Nintendo",
+    "nes":       "Nintendo",
+    "gamecube":  "GameCube",
+    "wii":       "Wii",
+    "psp":       "PSP",
+    "gba":       "Game Boy Advance",
+    "nds":       "Nintendo DS",
+    "genesis":   "Sega Genesis",
+    "dreamcast": "Dreamcast",
+}
+
+_SIDEBAR_ORDER = [
+    ("★",    "favorites", "Favoritos"),
+    ("⏱",    "recent",    "Recientes"),
+    ("PS2",  "ps2",       "PlayStation 2"),
+    ("PS",   "ps1",       "PlayStation"),
+    ("N64",  "n64",       "Nintendo 64"),
+    ("SNES", "snes",      "Super Nintendo"),
+    ("NES",  "nes",       "Nintendo"),
+    ("GCN",  "gamecube",  "GameCube"),
+    ("WII",  "wii",       "Wii"),
+    ("PSP",  "psp",       "PSP"),
+    ("GBA",  "gba",       "Game Boy Advance"),
+    ("NDS",  "nds",       "Nintendo DS"),
+    ("GEN",  "genesis",   "Sega Genesis"),
+    ("DC",   "dreamcast", "Dreamcast"),
+]
+
+
+class _SidebarBtn(QWidget):
+    """Botón individual del sidebar — estilo macOS."""
+    clicked = pyqtSignal()
+
+    def __init__(self, icon: str, label: str, folder: str, display_name: str, count: int):
+        super().__init__()
+        self.folder       = folder
+        self.display_name = display_name
+        self._icon        = icon
+        self._count       = count
+        self._selected    = False
+        self.setFixedSize(76, 68)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setStyleSheet("background: transparent;")
+        self.setToolTip(display_name)
+
+    def set_selected(self, v: bool):
+        self._selected = v
+        self.update()
+
+    def update_count(self, count: int):
+        self._count = count
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+
+        colors = SYSTEM_GRADIENTS.get(self.folder, ("#D4AF37", "#C49B20"))
+        c1     = QColor(colors[0])
+        c2     = QColor(colors[1])
+
+        # ── Caja de ícono centrada ─────────────────────────────────────────
+        BOX = 40
+        bx  = (w - BOX) // 2
+        by  = (h - BOX) // 2 - 5
+
+        if self._selected:
+            # Gradiente del sistema
+            grad = QLinearGradient(bx, by, bx + BOX, by + BOX)
+            grad.setColorAt(0.0, c1)
+            grad.setColorAt(1.0, c2)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QBrush(grad))
+            p.drawRoundedRect(bx, by, BOX, BOX, 12, 12)
+            icon_c = QColor(255, 255, 255, 245)
+        else:
+            # Borde sutil + fondo muy oscuro
+            dim_bg = QColor(c1.red(), c1.green(), c1.blue(), 18)
+            dim_bd = QColor(c1.red(), c1.green(), c1.blue(), 50)
+            p.setPen(QPen(dim_bd, 1.2))
+            p.setBrush(QBrush(dim_bg))
+            p.drawRoundedRect(bx, by, BOX, BOX, 12, 12)
+            icon_c = QColor(c1.red(), c1.green(), c1.blue(), 160)
+
+        # Texto del ícono dentro de la caja
+        is_emoji = len(self._icon) == 1 and ord(self._icon[0]) > 127
+        p.setPen(icon_c)
+        if is_emoji:
+            p.setFont(QFont("Segoe UI Emoji", 17))
+        elif len(self._icon) <= 2:
+            p.setFont(QFont("Segoe UI", 12, QFont.Weight.ExtraBold))
+        else:
+            p.setFont(QFont("Segoe UI", 10, QFont.Weight.ExtraBold))
+        p.drawText(QRect(bx, by, BOX, BOX), Qt.AlignmentFlag.AlignCenter, self._icon)
+
+        # Etiqueta debajo de la caja
+        _short_map = {
+            "favorites": "Favs",  "recent":    "Recnt",
+            "ps2":       "PS2",   "ps1":       "PS1",
+            "n64":       "N64",   "snes":      "SNES",
+            "nes":       "NES",   "gamecube":  "GCN",
+            "wii":       "Wii",   "psp":       "PSP",
+            "gba":       "GBA",   "nds":       "NDS",
+            "genesis":   "Gen",   "dreamcast": "DC",
+        }
+        short  = _short_map.get(self.folder, self.display_name[:5])
+        lbl_c  = QColor(255, 255, 255, 210) if self._selected else QColor(255, 255, 255, 70)
+        p.setPen(lbl_c)
+        p.setFont(QFont("Segoe UI", 7, QFont.Weight.Medium))
+        p.drawText(QRect(0, by + BOX + 4, w, 14), Qt.AlignmentFlag.AlignCenter, short)
+
+        p.end()
+
+    def mousePressEvent(self, e):
+        self.clicked.emit()
+
+
+class SystemSidebar(QWidget):
+    """Sidebar vertical de sistemas — drop-in replacement de SystemCarousel."""
+    system_changed = pyqtSignal(str)   # emite display_name igual que SystemCarousel
+
+    def __init__(self, game_counts: dict = None, active_folders: list = None):
+        super().__init__()
+        game_counts    = game_counts or {}
+        active_folders = active_folders or []
+
+        self.setFixedWidth(76)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet("""
+            background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
+                stop:0 rgba(10,12,20,0.99),
+                stop:1 rgba(14,17,28,0.97));
+            border-right: 1px solid rgba(255,255,255,0.07);
+        """)
+
+        self._items: list[_SidebarBtn] = []
+        self._current_index = 0
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+
+        inner = QWidget()
+        inner.setStyleSheet("background: transparent;")
+        lay = QVBoxLayout(inner)
+        lay.setContentsMargins(0, 10, 0, 10)
+        lay.setSpacing(0)
+
+        for icon, folder, disp in _SIDEBAR_ORDER:
+            if folder not in ("favorites", "recent") and folder not in active_folders:
+                continue
+            count = game_counts.get(folder, 0)
+            label = SYSTEM_ICONS.get(folder, folder.upper()[:4])
+            btn = _SidebarBtn(icon, label, folder, disp, count)
+            btn.clicked.connect(lambda f=folder: self._select_by_folder(f))
+            lay.addWidget(btn)
+            self._items.append(btn)
+
+            if folder == "recent":
+                sep = QWidget()
+                sep.setFixedHeight(1)
+                sep.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+                sep.setStyleSheet("background: rgba(255,255,255,0.07);")
+                lay.addWidget(sep)
+                lay.addSpacing(4)
+
+        lay.addStretch()
+        scroll.setWidget(inner)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(scroll)
+
+        if self._items:
+            self._items[0].set_selected(True)
+
+    # ── API pública — misma interfaz que SystemCarousel ───────────────────────
+
+    @property
+    def _cards(self):
+        return self._items
+
+    def current_folder(self) -> str:
+        if not self._items:
+            return ""
+        return self._items[self._current_index].folder
+
+    def current_system(self) -> str:
+        if not self._items:
+            return ""
+        return self._items[self._current_index].display_name
+
+    def set_game_count(self, folder: str, count: int):
+        for item in self._items:
+            if item.folder == folder:
+                item.update_count(count)
+                break
+
+    def _select(self, idx: int, emit: bool = True):
+        if not self._items or idx < 0 or idx >= len(self._items):
+            return
+        self._items[self._current_index].set_selected(False)
+        self._current_index = idx
+        self._items[idx].set_selected(True)
+        if emit:
+            self.system_changed.emit(self._items[idx].display_name)
+
+    def _select_by_folder(self, folder: str):
+        for i, item in enumerate(self._items):
+            if item.folder == folder and i != self._current_index:
+                self._select(i)
+                return
+
+    def _click_select(self, display_name: str):
+        for i, item in enumerate(self._items):
+            if item.display_name == display_name and i != self._current_index:
+                self._select(i)
+                return
+
+    def move_left(self):
+        if self._current_index > 0:
+            self._select(self._current_index - 1)
+
+    def move_right(self):
+        if self._current_index < len(self._items) - 1:
+            self._select(self._current_index + 1)
+
+    def set_focused(self, focused: bool):
+        """Muestra u oculta el indicador visual de foco en el sidebar."""
+        if focused:
+            self.setStyleSheet(f"""
+                background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
+                    stop:0 rgba(10,12,20,0.99),
+                    stop:1 rgba(14,17,28,0.97));
+                border-right: 2px solid {THEME['accent']};
+            """)
+        else:
+            self.setStyleSheet("""
+                background: qlineargradient(x1:0,y1:0,x2:1,y2:0,
+                    stop:0 rgba(10,12,20,0.99),
+                    stop:1 rgba(14,17,28,0.97));
+                border-right: 1px solid rgba(255,255,255,0.07);
+            """)

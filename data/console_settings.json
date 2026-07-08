@@ -4,19 +4,17 @@
     "aspect": "16:9",
     "bilinear": true,
     "anisotropic": "8x",
-    "stretch": true,
     "vsync": false,
     "fullscreen": true,
-    "skip_bios": true
+    "skip_bios": true,
+    "monitor": "Monitor 1  (1920×1080)"
   },
   "ps1": {
-    "resolution": 8,
+    "resolution": 2,
     "aspect": "16:9",
     "bilinear": true,
-    "true_color": true,
-    "vsync": false,
     "fullscreen": true,
-    "skip_bios": true
+    "monitor": "Monitor 1  (1920×1080)"
   },
   "snes": {
     "fullscreen": true,

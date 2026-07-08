@@ -6,7 +6,15 @@ Reproduce uno de los 3 videos de intro al azar al arrancar.
 """
 
 import random
+import sys
+import os
 from pathlib import Path
+
+
+def _res(relative: str) -> Path:
+    if hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS) / relative
+    return Path(os.path.dirname(os.path.abspath(__file__))) / relative
 
 from PyQt6.QtWidgets import QWidget, QVBoxLayout
 from PyQt6.QtCore import Qt, QTimer, QUrl, pyqtSignal, QPropertyAnimation, QEasingCurve
@@ -14,8 +22,7 @@ from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 from PyQt6.QtWidgets import QGraphicsOpacityEffect
 
-INTRO_FOLDER = Path("assets/intro")
-INTRO_FILES  = ["intro1.mp4", "intro2.mp4", "intro3.mp4"]
+INTRO_FILES = ["intro1.mp4", "intro2.mp4", "intro3.mp4"]
 
 
 class IntroScreen(QWidget):
@@ -50,7 +57,7 @@ class IntroScreen(QWidget):
 
         # Player
         self._audio  = QAudioOutput()
-        self._audio.setVolume(1.0)
+        self._audio.setVolume(0.7)
         self._player = QMediaPlayer()
         self._player.setAudioOutput(self._audio)
         self._player.setVideoOutput(self.video_widget)
@@ -60,12 +67,16 @@ class IntroScreen(QWidget):
         super().resizeEvent(event)
         self.fade_overlay.setGeometry(0, 0, self.width(), self.height())
 
+    def set_volume(self, v: float):
+        self._audio.setVolume(max(0.0, min(1.0, v)))
+
     # ── Arranque ──────────────────────────────────────────────────────────────
 
     def start(self):
+        intro_folder = _res("assets/intro")
         available = [
-            INTRO_FOLDER / f for f in INTRO_FILES
-            if (INTRO_FOLDER / f).exists()
+            intro_folder / f for f in INTRO_FILES
+            if (intro_folder / f).exists()
         ]
 
         if not available:

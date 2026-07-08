@@ -12,14 +12,15 @@ from theme_manager import THEME
 
 
 MENU_ITEMS = [
-    ("🎮", "Volver",        "resume"),
-    ("🖼️", "Portadas",      "scraper"),
-    ("⭐", "Favoritos",     "favorites"),
-    ("🕐", "Recientes",     "recent"),
-    ("🔊", "Sonido",        "sound"),
-    ("🎛️", "Consola",       "console_settings"),
-    ("⚙️", "Ajustes",       "settings"),
-    ("✕",  "Cerrar",        "quit"),
+    ("🎮", "Volver atrás",          "resume"),
+    ("🖼️", "Portadas",              "scraper"),
+    ("📊", "Estadísticas",          "stats"),
+    ("🔄", "Actualizaciones",       "updates"),
+    ("⭐", "Favoritos",             "favorites"),
+    ("🔇", "Sin sonido navegación", "sound"),
+    ("🎛️", "Consola",               "console_settings"),
+    ("⚙️", "Ajustes",               "settings"),
+    ("✕",  "Cerrar Manor Arcade",   "quit"),
 ]
 
 SIDE_MARGIN = 60    # margen lateral
@@ -49,8 +50,9 @@ class ItemButton(QWidget):
 
         self._txt_lbl = QLabel(text)
         self._txt_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._txt_lbl.setWordWrap(True)
         self._txt_lbl.setStyleSheet(
-            f"font-size:11px; font-weight:600; background:transparent; "
+            f"font-size:10px; font-weight:600; background:transparent; "
             f"color:{THEME['text_dim']};")
 
         lay.addWidget(self._icon_lbl)
@@ -62,8 +64,10 @@ class ItemButton(QWidget):
         self._refresh()
 
     def setText(self, text: str):
-        """Compatibilidad con main.py — actualiza la etiqueta de texto."""
         self._txt_lbl.setText(text.strip())
+
+    def set_icon(self, icon: str):
+        self._icon_lbl.setText(icon)
 
     def text(self) -> str:
         return self._txt_lbl.text()
@@ -213,13 +217,12 @@ class PauseMenu(QWidget):
         fl.setContentsMargins(20, 0, 20, 0)
         fl.setSpacing(16)
         fl.addStretch()
-        for sym, lbl in [("←→", "Navegar"), ("✕", "Seleccionar"), ("OPTIONS", "Cerrar")]:
-            s = QLabel(sym)
-            s.setStyleSheet(f"background:{THEME['accent']}; color:#000; border-radius:4px; "
-                            f"font-size:9px; font-weight:900; padding:1px 5px;")
+        from controller_hints import make_hint_badge
+        for sym, lbl in [("LS", "Mover"), ("✕", "Seleccionar"), ("OPTIONS", "Cerrar")]:
+            fl.addWidget(make_hint_badge(sym))
             t = QLabel(lbl)
             t.setStyleSheet(f"color:{THEME['text_dim']}; font-size:9px; background:transparent;")
-            fl.addWidget(s); fl.addWidget(t)
+            fl.addWidget(t)
         fl.addStretch()
         root.addWidget(ftr)
 

@@ -19,17 +19,37 @@ from theme_background import ThemeBackground
 
 SETTINGS_FILE = Path("data/console_settings.json")
 
-# Detectar monitores disponibles (lazy - se evalúa cuando se necesita)
+# Detectar monitores disponibles
 def _get_monitor_options():
+    # Intento 1: Qt (siempre funciona cuando QApplication ya existe)
     try:
         from PyQt6.QtWidgets import QApplication
         screens = QApplication.screens()
-        if screens:
+        if screens and len(screens) > 0:
             opts = []
             for i, s in enumerate(screens):
                 g = s.geometry()
                 opts.append(f"Monitor {i+1}  ({g.width()}×{g.height()})")
-            return opts
+            if len(opts) >= 1:
+                return opts
+    except Exception:
+        pass
+    # Intento 2: Win32 EnumDisplayMonitors
+    try:
+        import ctypes
+        import sys as _sys
+        if _sys.platform == "win32":
+            rects = []
+            MonitorEnumProc = ctypes.WINFUNCTYPE(
+                ctypes.c_bool, ctypes.c_ulong, ctypes.c_ulong,
+                ctypes.POINTER(ctypes.c_long * 4), ctypes.c_double)
+            def _cb(hMon, hDC, lpRect, data):
+                r = lpRect.contents
+                rects.append((r[2]-r[0], r[3]-r[1]))
+                return True
+            ctypes.windll.user32.EnumDisplayMonitors(None, None, MonitorEnumProc(_cb), 0)
+            if rects:
+                return [f"Monitor {i+1}  ({w}×{h})" for i,(w,h) in enumerate(rects)]
     except Exception:
         pass
     return ["Monitor 1", "Monitor 2"]
@@ -45,6 +65,7 @@ _MONITOR_OPT = {
 }
 
 # Definición de opciones por consola
+# Solo se incluyen ajustes que el emulador realmente soporta vía config
 CONSOLE_OPTIONS = {
     "ps2": {
         "name": "PlayStation 2",
@@ -54,23 +75,19 @@ CONSOLE_OPTIONS = {
              "values": ["1x (Nativa)", "2x (720p)", "3x (1080p)", "4x", "6x", "8x"],
              "default": "3x (1080p)"},
             {"key": "aspect",       "label": "Relación de aspecto",
-             "type": "combo",
-             "values": ["Auto", "4:3", "16:9"],
-             "default": "Auto"},
+             "type": "combo", "values": ["Auto", "4:3", "16:9"], "default": "Auto"},
             {"key": "bilinear",     "label": "Filtrado bilineal",
              "type": "bool", "default": True},
             {"key": "anisotropic",  "label": "Filtrado anisotrópico",
              "type": "combo",
-             "values": ["Off", "2x", "4x", "8x", "16x"],
-             "default": "8x"},
-            {"key": "stretch",      "label": "Estirar imagen (sin barras negras)",
-             "type": "bool", "default": False},
+             "values": ["Off", "2x", "4x", "8x", "16x"], "default": "8x"},
             {"key": "vsync",        "label": "Sincronización vertical",
              "type": "bool", "default": False},
             {"key": "fullscreen",   "label": "Pantalla completa",
              "type": "bool", "default": True},
             {"key": "skip_bios",    "label": "Arranque rápido (saltar BIOS)",
              "type": "bool", "default": True},
+            _MONITOR_OPT,
         ]
     },
     "ps1": {
@@ -78,22 +95,15 @@ CONSOLE_OPTIONS = {
         "options": [
             {"key": "resolution",  "label": "Resolución interna",
              "type": "combo",
-             "values": ["1x (Nativa)", "2x", "3x (1080p)", "4x", "6x", "8x"],
+             "values": ["1x (Nativa)", "2x", "3x (1080p)", "4x"],
              "default": "2x"},
             {"key": "aspect",      "label": "Relación de aspecto",
-             "type": "combo",
-             "values": ["Auto", "4:3", "16:9"],
-             "default": "Auto"},
+             "type": "combo", "values": ["Auto", "4:3", "16:9"], "default": "Auto"},
             {"key": "bilinear",    "label": "Filtrado bilineal",
              "type": "bool", "default": True},
-            {"key": "true_color",  "label": "Color verdadero (24-bit)",
-             "type": "bool", "default": True},
-            {"key": "vsync",       "label": "Sincronización vertical",
-             "type": "bool", "default": False},
             {"key": "fullscreen",  "label": "Pantalla completa",
              "type": "bool", "default": True},
-            {"key": "skip_bios",   "label": "Arranque rápido",
-             "type": "bool", "default": True},
+            _MONITOR_OPT,
         ]
     },
     "snes": {
@@ -104,9 +114,8 @@ CONSOLE_OPTIONS = {
             {"key": "bilinear",    "label": "Filtrado bilineal",
              "type": "bool", "default": True},
             {"key": "aspect",      "label": "Relación de aspecto",
-             "type": "combo",
-             "values": ["4:3", "16:9"],
-             "default": "4:3"},
+             "type": "combo", "values": ["4:3", "16:9"], "default": "4:3"},
+            _MONITOR_OPT,
         ]
     },
     "n64": {
@@ -114,21 +123,17 @@ CONSOLE_OPTIONS = {
         "options": [
             {"key": "fullscreen",  "label": "Pantalla completa",
              "type": "bool", "default": True},
+            _MONITOR_OPT,
         ]
     },
     "nes": {
         "name": "Nintendo",
         "options": [
-            {"key": "resolution",  "label": "Escala",
-             "type": "combo",
-             "values": ["1x", "2x", "3x", "4x"],
-             "default": "2x"},
             {"key": "fullscreen",  "label": "Pantalla completa",
              "type": "bool", "default": True},
-            {"key": "filter",      "label": "Filtro de video",
-             "type": "combo",
-             "values": ["Ninguno", "NTSC", "Scanlines", "LCD"],
-             "default": "Ninguno"},
+            {"key": "bilinear",    "label": "Filtrado bilineal",
+             "type": "bool", "default": True},
+            _MONITOR_OPT,
         ]
     },
     "gamecube": {
@@ -142,14 +147,14 @@ CONSOLE_OPTIONS = {
              "type": "bool", "default": True},
             {"key": "anisotropic",  "label": "Filtrado anisotrópico",
              "type": "combo",
-             "values": ["1x", "2x", "4x", "8x", "16x"],
-             "default": "8x"},
+             "values": ["1x", "2x", "4x", "8x", "16x"], "default": "8x"},
             {"key": "fullscreen",   "label": "Pantalla completa",
              "type": "bool", "default": True},
             {"key": "skip_bios",    "label": "Saltar intro de GameCube",
              "type": "bool", "default": True},
             {"key": "fast_disc",    "label": "Velocidad de disco rápida",
              "type": "bool", "default": True},
+            _MONITOR_OPT,
         ]
     },
     "wii": {
@@ -165,6 +170,7 @@ CONSOLE_OPTIONS = {
              "type": "bool", "default": True},
             {"key": "skip_bios",   "label": "Saltar intro de Wii",
              "type": "bool", "default": True},
+            _MONITOR_OPT,
         ]
     },
     "psp": {
@@ -172,16 +178,14 @@ CONSOLE_OPTIONS = {
         "options": [
             {"key": "resolution",  "label": "Resolución interna",
              "type": "combo",
-             "values": ["1x (Nativa)", "2x", "3x", "4x", "5x"],
-             "default": "2x"},
+             "values": ["1x (Nativa)", "2x", "3x", "4x", "5x"], "default": "2x"},
             {"key": "fullscreen",  "label": "Pantalla completa",
              "type": "bool", "default": True},
             {"key": "vsync",       "label": "Sincronización vertical",
              "type": "bool", "default": False},
             {"key": "anisotropic", "label": "Filtrado anisotrópico",
              "type": "combo",
-             "values": ["0", "2", "4", "8", "16"],
-             "default": "4"},
+             "values": ["0", "2", "4", "8", "16"], "default": "4"},
         ]
     },
     "nds": {
@@ -189,15 +193,14 @@ CONSOLE_OPTIONS = {
         "options": [
             {"key": "bilinear",    "label": "Filtrado bilineal",
              "type": "bool", "default": True},
+            _MONITOR_OPT,
         ]
     },
     "gba": {
         "name": "Game Boy Advance",
         "options": [
             {"key": "resolution",  "label": "Escala",
-             "type": "combo",
-             "values": ["1x", "2x", "3x", "4x"],
-             "default": "2x"},
+             "type": "combo", "values": ["1x", "2x", "3x", "4x"], "default": "2x"},
             {"key": "bilinear",    "label": "Filtrado bilineal",
              "type": "bool", "default": True},
             {"key": "fullscreen",  "label": "Pantalla completa",
@@ -213,9 +216,7 @@ CONSOLE_OPTIONS = {
             {"key": "fullscreen",  "label": "Pantalla completa",
              "type": "bool", "default": True},
             {"key": "aspect",      "label": "Relación de aspecto",
-             "type": "combo",
-             "values": ["4:3", "16:9", "Auto"],
-             "default": "4:3"},
+             "type": "combo", "values": ["4:3", "16:9", "Auto"], "default": "4:3"},
             _MONITOR_OPT,
         ]
     },
@@ -226,17 +227,11 @@ CONSOLE_OPTIONS = {
              "type": "bool", "default": True},
             {"key": "resolution",  "label": "Resolución interna",
              "type": "combo",
-             "values": ["1x (Nativa)", "2x", "3x", "4x"],
-             "default": "2x"},
+             "values": ["1x (Nativa)", "2x", "3x", "4x"], "default": "2x"},
             _MONITOR_OPT,
         ]
     },
 }
-
-# Inyectar opción de monitor en consolas que aún no la tienen
-for _sys, _cfg in CONSOLE_OPTIONS.items():
-    if not any(o["key"] == "monitor" for o in _cfg["options"]):
-        _cfg["options"].append(_MONITOR_OPT)
 
 
 def load_console_settings() -> dict:
@@ -377,9 +372,24 @@ class ConsoleSettingsPage(QWidget):
         hl.setContentsMargins(28, 0, 28, 0)
 
         self.btn_back = QPushButton("◀  Volver")
-        self.btn_back.setFixedSize(110, 34)
+        self.btn_back.setFixedSize(120, 36)
         self.btn_back.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_back.setStyleSheet(f"QPushButton {{ background:transparent; border-radius:8px; color:{THEME['text_dim']}; font-size:12px; font-weight:600; }} QPushButton:hover {{ color:{THEME['accent']}; }}")
+        self.btn_back.setStyleSheet(f"""
+            QPushButton {{
+                background: transparent;
+                border: 1.5px solid rgba(255,255,255,0.18);
+                border-radius: 18px;
+                color: {THEME['text_dim']};
+                font-size: 12px;
+                font-weight: 600;
+                padding: 0 12px;
+            }}
+            QPushButton:hover {{
+                border-color: {THEME['accent']};
+                color: {THEME['accent']};
+                background: rgba(255,255,255,0.05);
+            }}
+        """)
         self.btn_back.clicked.connect(self.back.emit)
         hl.addWidget(self.btn_back)
         hl.addStretch()
@@ -399,9 +409,22 @@ class ConsoleSettingsPage(QWidget):
         hl.addStretch()
 
         self.btn_save = QPushButton("💾  Guardar")
-        self.btn_save.setFixedSize(120, 34)
+        self.btn_save.setFixedSize(130, 36)
         self.btn_save.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_save.setStyleSheet(f"QPushButton {{ background:{THEME['accent']}; border-radius:10px; color:#000; font-size:12px; font-weight:700; }} QPushButton:hover {{ background:{THEME['accent_hover']}; }}")
+        self.btn_save.setStyleSheet(f"""
+            QPushButton {{
+                background: {THEME['accent']};
+                border: none;
+                border-radius: 18px;
+                color: #000;
+                font-size: 12px;
+                font-weight: 700;
+                padding: 0 14px;
+            }}
+            QPushButton:hover {{
+                background: {THEME['accent_hover']};
+            }}
+        """)
         self.btn_save.clicked.connect(self._save)
         hl.addWidget(self.btn_save)
         root.addWidget(header)
@@ -423,7 +446,11 @@ class ConsoleSettingsPage(QWidget):
         card_lay.setContentsMargins(0, 6, 0, 6)
         card_lay.setSpacing(0)
 
+        real_monitors = _get_monitor_options()
         for i, opt in enumerate(self.config.get("options", [])):
+            if opt.get("key") == "monitor":
+                opt = dict(opt, values=real_monitors,
+                           default=real_monitors[0] if real_monitors else "Monitor 1")
             row = OptionRow(opt, opt.get("default"))
             self._rows.append(row)
             card_lay.addWidget(row)
@@ -445,12 +472,12 @@ class ConsoleSettingsPage(QWidget):
         footer.setStyleSheet(f"background:{THEME['bg_card']}; border-top:1px solid rgba(255,255,255,0.05);")
         fl = QHBoxLayout(footer)
         fl.setContentsMargins(20, 0, 20, 0); fl.setSpacing(18); fl.addStretch()
-        for sym, lbl in [("↕","Navegar"),("✕","Cambiar"),("△","Guardar"),("○","Volver")]:
-            s = QLabel(sym)
-            s.setStyleSheet(f"background:{THEME['accent']}; color:#000; border-radius:5px; font-size:10px; font-weight:900; padding:1px 6px;")
+        from controller_hints import make_hint_badge
+        for sym, lbl in [("LS","Mover"),("✕","Cambiar"),("△","Guardar"),("○","Volver")]:
+            fl.addWidget(make_hint_badge(sym))
             t = QLabel(lbl)
             t.setStyleSheet(f"color:{THEME['text_dim']}; font-size:10px; background:transparent;")
-            fl.addWidget(s); fl.addWidget(t)
+            fl.addWidget(t)
         fl.addStretch()
         root.addWidget(footer)
 
@@ -581,6 +608,17 @@ class ConsoleSettingsPage(QWidget):
         elif direction == "DOWN" and self._selected < max_idx:
             self._selected += 1
             self._highlight(self._selected)
+        elif direction in ("LEFT", "RIGHT") and self._selected < len(self._rows):
+            # Izquierda/Derecha cicla el valor del control actualmente seleccionado
+            row = self._rows[self._selected]
+            if row.opt["type"] == "bool":
+                row.control.setChecked(not row.control.isChecked())
+            elif row.opt["type"] == "combo":
+                total = row.control.count()
+                if total > 1:
+                    step = 1 if direction == "RIGHT" else -1
+                    row.control.setCurrentIndex(
+                        (row.control.currentIndex() + step) % total)
 
     def accept(self):
         n = len(self._rows)
@@ -788,12 +826,12 @@ class ConsoleListPage(QWidget):
         footer.setStyleSheet(f"background:{THEME['bg_card']}; border-top:1px solid rgba(255,255,255,0.05);")
         fl = QHBoxLayout(footer)
         fl.setContentsMargins(20, 0, 20, 0); fl.setSpacing(18); fl.addStretch()
-        for sym, lbl in [("↕","Navegar"),("✕","Seleccionar"),("○","Volver")]:
-            s = QLabel(sym)
-            s.setStyleSheet(f"background:{THEME['accent']}; color:#000; border-radius:5px; font-size:10px; font-weight:900; padding:1px 6px;")
+        from controller_hints import make_hint_badge
+        for sym, lbl in [("LS","Mover"),("✕","Seleccionar"),("○","Volver")]:
+            fl.addWidget(make_hint_badge(sym))
             t = QLabel(lbl)
             t.setStyleSheet(f"color:{THEME['text_dim']}; font-size:10px; background:transparent;")
-            fl.addWidget(s); fl.addWidget(t)
+            fl.addWidget(t)
         fl.addStretch()
         root.addWidget(footer)
 

@@ -1,98 +1,15 @@
 {
-  "emulators": {
-    "ps2": {
-      "path": "C:\\Manor Arcade\\emulators\\pcsx2\\pcsx2-qt.exe",
-      "fullscreen": true,
-      "skip_intro": false,
-      "scale": 0,
-      "extra_args": ""
-    },
-    "ps1": {
-      "path": "C:\\Manor Arcade\\emulators\\duckstation\\duckstation-qt-x64-ReleaseLTCG.exe",
-      "fullscreen": true,
-      "skip_intro": false,
-      "scale": 0,
-      "extra_args": ""
-    },
-    "n64": {
-      "path": "C:\\Manor Arcade\\emulators\\project64\\Project64.exe",
-      "fullscreen": true,
-      "skip_intro": false,
-      "scale": 0,
-      "extra_args": ""
-    },
-    "snes": {
-      "path": "C:\\Manor Arcade\\emulators\\snes9x\\snes9x-x64.exe",
-      "fullscreen": true,
-      "skip_intro": false,
-      "scale": 0,
-      "extra_args": ""
-    },
-    "nes": {
-      "path": "C:\\Manor Arcade\\emulators\\mesen\\Mesen.exe",
-      "fullscreen": true,
-      "skip_intro": false,
-      "scale": 0,
-      "extra_args": ""
-    },
-    "gamecube": {
-      "path": "C:\\Manor Arcade\\emulators\\dolphin\\Dolphin.exe",
-      "fullscreen": true,
-      "skip_intro": false,
-      "scale": 0,
-      "extra_args": ""
-    },
-    "wii": {
-      "path": "C:\\Manor Arcade\\emulators\\dolphin\\Dolphin.exe",
-      "fullscreen": true,
-      "skip_intro": false,
-      "scale": 0,
-      "extra_args": ""
-    },
-    "psp": {
-      "path": "C:\\Manor Arcade\\emulators\\ppsspp\\PPSSPPWindows64.exe",
-      "fullscreen": true,
-      "skip_intro": false,
-      "scale": 0,
-      "extra_args": ""
-    },
-    "gba": {
-      "path": "C:\\Manor Arcade\\emulators\\mgba\\mGBA.exe",
-      "fullscreen": true,
-      "skip_intro": false,
-      "scale": 0,
-      "extra_args": ""
-    },
-    "nds": {
-      "path": "C:\\Manor Arcade\\emulators\\melonds\\melonDS.exe",
-      "fullscreen": true,
-      "skip_intro": false,
-      "scale": 0,
-      "extra_args": ""
-    },
-    "genesis": {
-      "path": "C:\\Manor Arcade\\emulators\\retroarch\\retroarch.exe",
-      "fullscreen": true,
-      "skip_intro": false,
-      "scale": 0,
-      "extra_args": ""
-    },
-    "dreamcast": {
-      "path": "C:\\Manor Arcade\\emulators\\flycast\\flycast.exe",
-      "fullscreen": true,
-      "skip_intro": false,
-      "scale": 0,
-      "extra_args": ""
-    }
-  },
+  "emulators": {},
   "general": {
     "sound": true,
     "video_sound": true,
     "music_enabled": true,
-    "music_volume": 0.5,
+    "music_volume": 0.07,
     "video_preview": true,
     "intro": true,
+    "intro_volume": 0.64,
     "auto_scrape": true,
-    "video_delay": 2.0
+    "video_delay": 0.5,
+    "kiosk": false
   }
 }

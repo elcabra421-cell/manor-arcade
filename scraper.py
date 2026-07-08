@@ -138,6 +138,15 @@ class ScraperThread(QThread):
 
             existing = meta_filtered.get(rom_path, {})
             cover_ok = existing.get("cover") and Path(existing["cover"]).exists()
+            # Verificar que la portada existente no sea demasiado oscura (captura mala)
+            if cover_ok:
+                cover_ok = not self._is_dark_cover(existing["cover"])
+                if not cover_ok:
+                    self.log.emit(f"  🔄 {title}  (portada oscura — re-descargando)")
+                    try:
+                        Path(existing["cover"]).unlink(missing_ok=True)
+                    except Exception:
+                        pass
             video_ok = existing.get("video") and Path(existing["video"]).exists()
             if cover_ok and video_ok and existing.get("description"):
                 self.log.emit(f"  ✅ {title}  (ya scrapeado)")
@@ -162,18 +171,18 @@ class ScraperThread(QThread):
 
             # Portada
             if not cover_ok:
-                cover = self._download_media(jeu, "ss",
+                cover = self._download_media(jeu, "box-2D",
                     Path(f"assets/covers/{system}/{title}.jpg"))
                 if cover:
                     entry["cover"] = str(cover)
                     self.log.emit(f"    🖼️  Portada OK")
                 else:
-                    # Fallback: box-2D
-                    cover = self._download_media(jeu, "box-2D",
+                    # Fallback: screenshot si no hay caja 2D
+                    cover = self._download_media(jeu, "ss",
                         Path(f"assets/covers/{system}/{title}.jpg"))
                     if cover:
                         entry["cover"] = str(cover)
-                        self.log.emit(f"    🖼️  Portada OK (box-2D)")
+                        self.log.emit(f"    🖼️  Portada OK (screenshot)")
             else:
                 entry["cover"] = existing["cover"]
 
@@ -195,6 +204,20 @@ class ScraperThread(QThread):
 
         self.log.emit("✅  Scraping completado.")
         self.finished_ok.emit()
+
+    # ── Detectar portada oscura ───────────────────────────────────────────
+
+    def _is_dark_cover(self, path: str) -> bool:
+        """Devuelve True si la imagen es demasiado oscura (captura de gameplay negra)."""
+        try:
+            from PIL import Image
+            img = Image.open(path).convert("RGB")
+            img = img.resize((20, 20))
+            pixels = list(img.getdata())
+            avg = sum((r + g + b) / 3 for r, g, b in pixels) / len(pixels)
+            return avg < 22
+        except Exception:
+            return False
 
     # ── Verificar credenciales ────────────────────────────────────────────
 

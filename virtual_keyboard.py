@@ -1,40 +1,50 @@
 """
 virtual_keyboard.py
-Teclado virtual navegable con mando y teclado físico.
+Teclado virtual flotante navegable con mando y teclado físico.
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout,
-    QPushButton, QLabel, QLineEdit
+    QPushButton, QLabel, QLineEdit, QGraphicsOpacityEffect
 )
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal, QPropertyAnimation, QEasingCurve, QTimer
 from PyQt6.QtGui import QKeyEvent
-from PyQt6.QtWidgets import QGraphicsOpacityEffect
+from theme_manager import THEME
 
-
+# ── Layouts ──────────────────────────────────────────────────────────────────
+# Todas las filas de letras tienen 10 teclas — navegación consistente
 LAYOUTS = {
     "normal": [
-        ["1","2","3","4","5","6","7","8","9","0","-"],
-        ["q","w","e","r","t","y","u","i","o","p"],
-        ["a","s","d","f","g","h","j","k","l"],
-        ["z","x","c","v","b","n","m",".","_","@"],
-        ["MAYUS","ESPACIO","⌫","OK","✕"],
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+        ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
+        ["a", "s", "d", "f", "g", "h", "j", "k", "l", "⌫"],
+        ["z", "x", "c", "v", "b", "n", "m", ".", "-", "_"],
+        ["ABC", "ESPACIO", "LIMPIAR", "✓ OK"],
     ],
     "upper": [
-        ["1","2","3","4","5","6","7","8","9","0","-"],
-        ["Q","W","E","R","T","Y","U","I","O","P"],
-        ["A","S","D","F","G","H","J","K","L"],
-        ["Z","X","C","V","B","N","M",".","_","@"],
-        ["minús","ESPACIO","⌫","OK","✕"],
+        ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+        ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
+        ["A", "S", "D", "F", "G", "H", "J", "K", "L", "⌫"],
+        ["Z", "X", "C", "V", "B", "N", "M", ".", "-", "_"],
+        ["abc", "ESPACIO", "LIMPIAR", "✓ OK"],
     ],
 }
 
 KEY_W = {
-    "ESPACIO": 200, "MAYUS": 80, "minús": 80,
-    "⌫": 70, "OK": 80, "✕": 50,
+    "ESPACIO": 200, "ABC": 72, "abc": 72,
+    "⌫": 58, "LIMPIAR": 90, "✓ OK": 110,
 }
+
+ACTION_KEYS = {"ABC", "abc", "⌫", "ESPACIO", "LIMPIAR", "✓ OK"}
 
 
 class VirtualKeyboard(QWidget):
+    """
+    Teclado virtual flotante.
+    Señales:
+        text_entered(str)  — texto final al pulsar ✓ OK o Enter
+        text_changed(str)  — actualiza en cada pulsación (búsqueda en vivo)
+        cancelled()        — usuario canceló
+    """
     text_entered = pyqtSignal(str)
     text_changed = pyqtSignal(str)
     cancelled    = pyqtSignal()
@@ -43,71 +53,85 @@ class VirtualKeyboard(QWidget):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setStyleSheet("background: transparent;")
-        self._upper   = False
-        self._text    = ""
-        self._sel_row = 4
-        self._sel_col = 3   # OK
+        self._upper    = False
+        self._text     = ""
+        self._sel_row  = 1
+        self._sel_col  = 0
+        self._result_count = -1   # -1 = sin info
         self._btns: list[list[QPushButton]] = []
         self._build_ui()
         self.hide()
 
+    # ── Construcción ──────────────────────────────────────────────────────────
+
     def _build_ui(self):
         self.overlay = QWidget(self)
-        self.overlay.setStyleSheet("background: rgba(0,0,0,190);")
+        self.overlay.setStyleSheet("background: rgba(0,0,0,200);")
+        self.overlay.mousePressEvent = lambda e: self._cancel()
 
         self.panel = QWidget(self)
-        self.panel.setStyleSheet("""
-            background: #0A0F1A;
+        self.panel.setStyleSheet(f"""
+            background: #070C18;
             border: 1px solid rgba(212,175,55,0.4);
-            border-radius: 16px;
+            border-radius: 20px;
         """)
-        self.panel.setFixedWidth(720)
+        self.panel.setFixedWidth(820)
 
         panel_lay = QVBoxLayout(self.panel)
-        panel_lay.setContentsMargins(20, 14, 20, 14)
-        panel_lay.setSpacing(10)
+        panel_lay.setContentsMargins(24, 18, 24, 18)
+        panel_lay.setSpacing(12)
 
-        # ── Cabecera con título y botón cerrar ────────────────────────────
-        header = QHBoxLayout()
-        self._title_lbl = QLabel("Escribir texto")
+        # ── Cabecera ──────────────────────────────────────────────────────
+        hdr = QHBoxLayout(); hdr.setSpacing(10)
+
+        icon_lbl = QLabel("🔍")
+        icon_lbl.setStyleSheet("font-size:18px; background:transparent;")
+        hdr.addWidget(icon_lbl)
+
+        self._title_lbl = QLabel("Buscar juego")
         self._title_lbl.setStyleSheet(
-            "color: rgba(255,255,255,0.5); font-size: 12px; background: transparent;")
-        header.addWidget(self._title_lbl)
-        header.addStretch()
+            "color:rgba(255,255,255,0.5); font-size:13px; background:transparent;")
+        hdr.addWidget(self._title_lbl)
+
+        hdr.addStretch()
+
+        self._result_lbl = QLabel("")
+        self._result_lbl.setStyleSheet(
+            f"color:{THEME['accent']}; font-size:13px; font-weight:700; background:transparent;")
+        hdr.addWidget(self._result_lbl)
 
         close_btn = QPushButton("✕  Cerrar")
-        close_btn.setFixedHeight(28)
+        close_btn.setFixedHeight(30)
         close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.setStyleSheet("""
-            QPushButton {
-                background: rgba(255,255,255,0.07);
-                border: 1px solid rgba(255,255,255,0.15);
-                border-radius: 6px; color: rgba(255,255,255,0.5);
-                font-size: 11px; padding: 0 10px;
-            }
-            QPushButton:hover { color: #D4AF37; border-color: #D4AF37; }
+        close_btn.setStyleSheet(f"""
+            QPushButton {{
+                background: rgba(255,255,255,0.06);
+                border: 1px solid rgba(255,255,255,0.14);
+                border-radius: 8px; color: rgba(255,255,255,0.45);
+                font-size: 12px; padding: 0 12px;
+            }}
+            QPushButton:hover {{ color: #FF6B6B; border-color: #FF6B6B; }}
         """)
         close_btn.clicked.connect(self._cancel)
-        header.addWidget(close_btn)
-        panel_lay.addLayout(header)
+        hdr.addWidget(close_btn)
+        panel_lay.addLayout(hdr)
 
-        # ── Campo de texto ────────────────────────────────────────────────
-        # NO es ReadOnly — acepta teclado físico
+        # ── Campo de texto ─────────────────────────────────────────────────
         self.display = QLineEdit()
-        self.display.setFixedHeight(48)
-        self.display.setStyleSheet("""
-            QLineEdit {
-                background: #161B22;
-                border: 2px solid #D4AF37;
-                border-radius: 10px;
+        self.display.setFixedHeight(54)
+        self.display.setStyleSheet(f"""
+            QLineEdit {{
+                background: #0D1525;
+                border: 2px solid {THEME['accent']};
+                border-radius: 14px;
                 color: white;
-                font-size: 18px;
+                font-size: 22px;
                 font-weight: 600;
-                padding: 0 16px;
+                padding: 0 20px;
                 letter-spacing: 1px;
-            }
+            }}
+            QLineEdit:focus {{ border-color: #F0D060; }}
         """)
-        # Sincronizar cambios del teclado físico con _text
         self.display.textChanged.connect(self._on_display_changed)
         panel_lay.addWidget(self.display)
 
@@ -116,15 +140,34 @@ class VirtualKeyboard(QWidget):
         self.keys_widget.setStyleSheet("background: transparent;")
         self.keys_lay = QVBoxLayout(self.keys_widget)
         self.keys_lay.setContentsMargins(0, 0, 0, 0)
-        self.keys_lay.setSpacing(5)
+        self.keys_lay.setSpacing(6)
         panel_lay.addWidget(self.keys_widget)
 
-        # ── Hint ──────────────────────────────────────────────────────────
-        hint = QLabel("↕←→ Navegar mando   ✕ Pulsar tecla   ○/ESC Cerrar   Enter Confirmar")
-        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hint.setStyleSheet(
-            "color: rgba(255,255,255,0.25); font-size: 10px; background: transparent;")
-        panel_lay.addWidget(hint)
+        # ── Hints de controles ────────────────────────────────────────────
+        hint_w = QWidget()
+        hint_w.setStyleSheet(
+            "background: rgba(255,255,255,0.03); border-radius: 8px;")
+        hl = QHBoxLayout(hint_w)
+        hl.setContentsMargins(12, 7, 12, 7); hl.setSpacing(20)
+        hints = [
+            ("↕ ← →", "Navegar"),
+            ("□  Pulsar", "tecla"),
+            ("○  Borrar", "letra"),
+            ("△  Cancelar", "búsqueda"),
+            ("Enter", "Confirmar"),
+        ]
+        for icon, text in hints:
+            h = QHBoxLayout(); h.setSpacing(5)
+            il = QLabel(icon)
+            il.setStyleSheet(f"color:{THEME['accent']};font-size:11px;"
+                             "font-weight:700;background:transparent;")
+            tl = QLabel(text)
+            tl.setStyleSheet("color:rgba(255,255,255,0.3);font-size:11px;"
+                             "background:transparent;")
+            h.addWidget(il); h.addWidget(tl)
+            hl.addLayout(h)
+        hl.addStretch()
+        panel_lay.addWidget(hint_w)
 
         self._build_keys()
 
@@ -144,13 +187,13 @@ class VirtualKeyboard(QWidget):
             row_w = QWidget(); row_w.setStyleSheet("background: transparent;")
             row_lay = QHBoxLayout(row_w)
             row_lay.setContentsMargins(0, 0, 0, 0)
-            row_lay.setSpacing(5)
+            row_lay.setSpacing(6)
             row_lay.addStretch()
             btn_row = []
-            for col_idx, key in enumerate(row):
-                w = KEY_W.get(key, 50)
+            for key in row:
+                w = KEY_W.get(key, 52)
                 btn = QPushButton(key)
-                btn.setFixedHeight(42)
+                btn.setFixedHeight(50)
                 btn.setFixedWidth(w)
                 btn.setStyleSheet(self._key_style(key, False))
                 btn.clicked.connect(lambda _, k=key: self._press(k))
@@ -160,108 +203,211 @@ class VirtualKeyboard(QWidget):
             self.keys_lay.addWidget(row_w)
             self._btns.append(btn_row)
 
+        self._clamp_pos()
         self._highlight()
 
+    def _clamp_pos(self):
+        self._sel_row = max(0, min(self._sel_row, len(self._btns) - 1))
+        self._sel_col = max(0, min(self._sel_col, len(self._btns[self._sel_row]) - 1))
+
     def _key_style(self, key: str, active: bool) -> str:
-        is_special = key in ("MAYUS","minús","⌫","ESPACIO","OK","✕")
+        is_action = key in ACTION_KEYS
+        is_num    = len(key) == 1 and key.isdigit()
+
         if active:
-            color = "#c0392b" if key == "✕" else "#D4AF37"
+            bg = "#FF6B6B" if key == "LIMPIAR" else (
+                 "#4AE870" if key == "✓ OK" else THEME['accent'])
             return f"""
                 QPushButton {{
-                    background: {color};
-                    border: none; border-radius: 8px;
-                    color: #000; font-size: {'12px' if is_special else '15px'};
+                    background: {bg};
+                    border: 3px solid #fff;
+                    border-radius: 10px;
+                    color: #080808;
+                    font-size: {'13px' if is_action else '18px'};
                     font-weight: 900;
                 }}
             """
-        elif key == "OK":
-            return """
-                QPushButton {
-                    background: rgba(40,160,80,0.25);
-                    border: 1px solid rgba(40,160,80,0.5);
-                    border-radius: 8px; color: #4CAF50;
-                    font-size: 13px; font-weight: 700;
-                }
-                QPushButton:hover { background: rgba(40,160,80,0.45); }
+
+        if key == "✓ OK":
+            return f"""
+                QPushButton {{
+                    background: rgba(40,180,80,0.22);
+                    border: 1px solid rgba(40,180,80,0.55);
+                    border-radius: 10px; color: #5DE87A;
+                    font-size: 14px; font-weight: 800;
+                }}
+                QPushButton:hover {{ background: rgba(40,180,80,0.40); }}
             """
-        elif key == "✕":
+        if key == "LIMPIAR":
             return """
                 QPushButton {
-                    background: rgba(192,57,43,0.2);
-                    border: 1px solid rgba(192,57,43,0.4);
-                    border-radius: 8px; color: #e74c3c;
-                    font-size: 13px; font-weight: 700;
+                    background: rgba(220,50,50,0.14);
+                    border: 1px solid rgba(220,50,50,0.35);
+                    border-radius: 10px; color: rgba(230,90,90,0.85);
+                    font-size: 12px; font-weight: 700;
                 }
-                QPushButton:hover { background: rgba(192,57,43,0.4); }
+                QPushButton:hover { background: rgba(220,50,50,0.32); }
             """
-        elif is_special:
-            return """
-                QPushButton {
-                    background: rgba(255,255,255,0.1);
-                    border: 1px solid rgba(255,255,255,0.15);
-                    border-radius: 8px; color: rgba(255,255,255,0.7);
-                    font-size: 12px; font-weight: 600;
-                }
-                QPushButton:hover { background: rgba(212,175,55,0.2); color: #D4AF37; }
+        if key == "⌫":
+            return f"""
+                QPushButton {{
+                    background: rgba(255,255,255,0.10);
+                    border: 1px solid rgba(255,255,255,0.18);
+                    border-radius: 10px; color: rgba(255,255,255,0.75);
+                    font-size: 18px; font-weight: 700;
+                }}
+                QPushButton:hover {{ background: {THEME['accent_dim']}; color: {THEME['accent']}; }}
             """
-        else:
-            return """
-                QPushButton {
+        if is_action:
+            return f"""
+                QPushButton {{
                     background: rgba(255,255,255,0.08);
-                    border: 1px solid rgba(255,255,255,0.1);
-                    border-radius: 8px; color: white;
-                    font-size: 15px; font-weight: 600;
-                }
-                QPushButton:hover { background: rgba(212,175,55,0.15); }
+                    border: 1px solid rgba(255,255,255,0.14);
+                    border-radius: 10px; color: rgba(255,255,255,0.65);
+                    font-size: 12px; font-weight: 600;
+                }}
+                QPushButton:hover {{ background: rgba(212,175,55,0.20); color: {THEME['accent']}; }}
             """
+        if is_num:
+            return f"""
+                QPushButton {{
+                    background: rgba(255,255,255,0.07);
+                    border: 1px solid rgba(255,255,255,0.10);
+                    border-radius: 10px; color: {THEME['accent']};
+                    font-size: 16px; font-weight: 700;
+                }}
+                QPushButton:hover {{ background: rgba(212,175,55,0.20); }}
+            """
+        return """
+            QPushButton {
+                background: rgba(255,255,255,0.07);
+                border: 1px solid rgba(255,255,255,0.10);
+                border-radius: 10px; color: white;
+                font-size: 18px; font-weight: 600;
+            }
+            QPushButton:hover { background: rgba(212,175,55,0.16); color: #D4AF37; }
+        """
 
     def _highlight(self):
         for r, row in enumerate(self._btns):
             for c, btn in enumerate(row):
-                key = btn.text()
-                active = (r == self._sel_row and c == self._sel_col)
-                btn.setStyleSheet(self._key_style(key, active))
+                sel = (r == self._sel_row and c == self._sel_col)
+                btn.setStyleSheet(self._key_style(btn.text(), sel))
 
-    # ── Sincronización con teclado físico ─────────────────────────────────────
+    # ── Sincronización teclado físico ─────────────────────────────────────────
 
     def _on_display_changed(self, text: str):
-        """Sincroniza _text cuando el usuario escribe con teclado físico."""
         self._text = text
         self.text_changed.emit(text)
 
     def keyPressEvent(self, event: QKeyEvent):
-        """Captura ESC y Enter desde teclado físico."""
         key = event.key()
         if key == Qt.Key.Key_Escape:
             self._cancel()
         elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self._confirm()
         else:
-            # Dejar que el display procese normalmente el resto
             self.display.event(event)
 
-    # ── API pública ───────────────────────────────────────────────────────────
+    # ── API pública ──────────────────────────────────────────────────────────
 
-    def open(self, initial_text: str = "", placeholder: str = ""):
-        self._text = initial_text
+    def open(self, initial_text: str = "", placeholder: str = "Buscar juego..."):
+        self._text  = initial_text
         self._upper = False
-        self._sel_row = 4
-        self._sel_col = 3   # OK
+        self._sel_row = 1
+        self._sel_col = 0
+        self._result_count = -1
+        self._result_lbl.setText("")
         self.display.blockSignals(True)
         self.display.setText(initial_text)
         self.display.blockSignals(False)
         self.display.setPlaceholderText(placeholder)
-        self._title_lbl.setText(f"Escribir: {placeholder}" if placeholder else "Escribir texto")
+        self._title_lbl.setText("Buscar juego")
         self._build_keys()
         self.show(); self.raise_()
         self.display.setFocus()
         self.display.setCursorPosition(len(initial_text))
-        from PyQt6.QtCore import QPropertyAnimation, QEasingCurve
+        self._effect.setOpacity(0.0)
         anim = QPropertyAnimation(self._effect, b"opacity")
-        anim.setDuration(180)
+        anim.setDuration(200)
         anim.setStartValue(0.0); anim.setEndValue(1.0)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         anim.start(); self._anim = anim
+
+    def set_result_count(self, count: int):
+        """Llamado desde game_grid para mostrar cuántos juegos coinciden."""
+        self._result_count = count
+        if not self._text:
+            self._result_lbl.setText("")
+        elif count == 0:
+            self._result_lbl.setText("Sin resultados")
+            self._result_lbl.setStyleSheet(
+                "color:#FF6B6B; font-size:13px; font-weight:700; background:transparent;")
+        else:
+            s = "s" if count != 1 else ""
+            self._result_lbl.setText(f"{count} juego{s} encontrado{s}")
+            self._result_lbl.setStyleSheet(
+                f"color:{THEME['accent']}; font-size:13px; font-weight:700; background:transparent;")
+
+    def close_kb(self):
+        self._cancel()
+
+    # ── Navegación con mando ─────────────────────────────────────────────────
+
+    def _proportional_col(self, to_row: int) -> int:
+        """Mapea la columna actual proporcionalmente a la fila destino."""
+        from_len = len(self._btns[self._sel_row])
+        to_len   = len(self._btns[to_row])
+        if from_len == to_len:
+            return min(self._sel_col, to_len - 1)
+        ratio = self._sel_col / (from_len - 1) if from_len > 1 else 0
+        return round(ratio * (to_len - 1))
+
+    def navigate(self, direction: str):
+        if direction == "UP":
+            if self._sel_row > 0:
+                new_row = self._sel_row - 1
+                self._sel_col = self._proportional_col(new_row)
+                self._sel_row = new_row
+        elif direction == "DOWN":
+            if self._sel_row < len(self._btns) - 1:
+                new_row = self._sel_row + 1
+                self._sel_col = self._proportional_col(new_row)
+                self._sel_row = new_row
+        elif direction == "LEFT":
+            if self._sel_col > 0:
+                self._sel_col -= 1
+            else:
+                # Wrap: ir al final de la misma fila
+                self._sel_col = len(self._btns[self._sel_row]) - 1
+        elif direction == "RIGHT":
+            if self._sel_col < len(self._btns[self._sel_row]) - 1:
+                self._sel_col += 1
+            else:
+                # Wrap: ir al principio de la misma fila
+                self._sel_col = 0
+        self._highlight()
+
+    def accept(self):
+        key = self._btns[self._sel_row][self._sel_col].text()
+        self._press(key)
+
+    def handle_gamepad_button(self, button: str):
+        if button == "ACCEPT":
+            self.accept()
+        elif button == "BACK":
+            # ○ en mando = borrar última letra (no cancelar)
+            if self._text:
+                self._press("⌫")
+            else:
+                self._cancel()
+        elif button == "MENU":
+            self._cancel()
+
+    def handle_gamepad_move(self, direction: str):
+        self.navigate(direction)
+
+    # ── Lógica de teclas ─────────────────────────────────────────────────────
 
     def _confirm(self):
         self.hide()
@@ -271,345 +417,45 @@ class VirtualKeyboard(QWidget):
         self.hide()
         self.cancelled.emit()
 
-    def close_kb(self):
-        self._cancel()
-
-    # ── Navegación con mando ──────────────────────────────────────────────────
-
-    def navigate(self, direction: str):
-        if direction == "UP":
-            if self._sel_row > 0:
-                self._sel_row -= 1
-                self._sel_col = min(self._sel_col, len(self._btns[self._sel_row])-1)
-        elif direction == "DOWN":
-            if self._sel_row < len(self._btns)-1:
-                self._sel_row += 1
-                self._sel_col = min(self._sel_col, len(self._btns[self._sel_row])-1)
-        elif direction == "LEFT":
-            if self._sel_col > 0: self._sel_col -= 1
-        elif direction == "RIGHT":
-            if self._sel_col < len(self._btns[self._sel_row])-1: self._sel_col += 1
-        self._highlight()
-
-    def accept(self):
-        key = self._btns[self._sel_row][self._sel_col].text()
-        self._press(key)
-
-    def handle_gamepad_button(self, button: str):
-        if button == "ACCEPT": self.accept()
-        elif button == "BACK": self._cancel()
-
-    def handle_gamepad_move(self, direction: str):
-        self.navigate(direction)
-
-    # ── Lógica de teclas ──────────────────────────────────────────────────────
-
     def _press(self, key: str):
-        if key == "OK":
+        if key == "✓ OK":
             self._confirm()
-        elif key == "✕":
-            self._cancel()
         elif key == "⌫":
             self._text = self._text[:-1]
-            self.display.blockSignals(True)
-            self.display.setText(self._text)
-            self.display.blockSignals(False)
-            self.text_changed.emit(self._text)
+            self._update_display(self._text)
         elif key == "ESPACIO":
             self._text += " "
-            self.display.blockSignals(True)
-            self.display.setText(self._text)
-            self.display.blockSignals(False)
-            self.text_changed.emit(self._text)
-        elif key in ("MAYUS", "minús"):
+            self._update_display(self._text)
+        elif key == "LIMPIAR":
+            self._text = ""
+            self._update_display(self._text)
+        elif key in ("ABC", "abc"):
             self._upper = not self._upper
+            # Mantener posición proporcional al reconstruir
+            old_row = self._sel_row
+            old_col = self._sel_col
             self._build_keys()
+            self._sel_row = min(old_row, len(self._btns) - 1)
+            self._sel_col = min(old_col, len(self._btns[self._sel_row]) - 1)
+            self._highlight()
         else:
             self._text += key
-            self.display.blockSignals(True)
-            self.display.setText(self._text)
-            self.display.blockSignals(False)
-            self.text_changed.emit(self._text)
+            self._update_display(self._text)
+
+    def _update_display(self, text: str):
+        self.display.blockSignals(True)
+        self.display.setText(text)
+        self.display.setCursorPosition(len(text))
+        self.display.blockSignals(False)
+        self.text_changed.emit(text)
+
+    # ── Layout ───────────────────────────────────────────────────────────────
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.overlay.setGeometry(0, 0, self.width(), self.height())
         pw = self.panel.width()
         ph = self.panel.sizeHint().height()
-        x = (self.width() - pw) // 2
-        y = self.height() - ph - 30
-        self.panel.move(x, max(30, y))
-
-
-
-LAYOUTS = {
-    "normal": [
-        ["1","2","3","4","5","6","7","8","9","0","-"],
-        ["q","w","e","r","t","y","u","i","o","p"],
-        ["a","s","d","f","g","h","j","k","l"],
-        ["z","x","c","v","b","n","m",".","_","@"],
-        ["MAYUS","ESPACIO","⌫","OK"],
-    ],
-    "upper": [
-        ["1","2","3","4","5","6","7","8","9","0","-"],
-        ["Q","W","E","R","T","Y","U","I","O","P"],
-        ["A","S","D","F","G","H","J","K","L"],
-        ["Z","X","C","V","B","N","M",".","_","@"],
-        ["minús","ESPACIO","⌫","OK"],
-    ],
-}
-
-KEY_W = {
-    "ESPACIO": 200, "MAYUS": 90, "minús": 90,
-    "⌫": 70, "OK": 90,
-}
-
-
-class VirtualKeyboard(QWidget):
-    """
-    Teclado virtual flotante.
-    Señales:
-        text_entered(str)  — texto completo cuando se presiona OK
-        cancelled()        — usuario canceló
-    """
-    text_entered = pyqtSignal(str)
-    text_changed = pyqtSignal(str)  # emite en tiempo real con cada tecla
-    cancelled    = pyqtSignal()
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setStyleSheet("background: transparent;")
-        self._upper    = False
-        self._text     = ""
-        self._sel_row  = 4
-        self._sel_col  = 3   # Empieza en OK
-        self._btns: list[list[QPushButton]] = []
-        self._build_ui()
-        self.hide()
-
-    def _build_ui(self):
-        # Overlay oscuro
-        self.overlay = QWidget(self)
-        self.overlay.setStyleSheet("background: rgba(0,0,0,180);")
-
-        # Panel del teclado
-        self.panel = QWidget(self)
-        self.panel.setStyleSheet("""
-            background: #0A0F1A;
-            border: 1px solid rgba(212,175,55,0.4);
-            border-radius: 16px;
-        """)
-        self.panel.setFixedWidth(700)
-
-        panel_lay = QVBoxLayout(self.panel)
-        panel_lay.setContentsMargins(20, 16, 20, 16)
-        panel_lay.setSpacing(10)
-
-        # Campo de texto
-        self.display = QLineEdit()
-        self.display.setFixedHeight(48)
-        self.display.setReadOnly(True)
-        self.display.setStyleSheet("""
-            QLineEdit {
-                background: #161B22;
-                border: 2px solid #D4AF37;
-                border-radius: 10px;
-                color: white;
-                font-size: 18px;
-                font-weight: 600;
-                padding: 0 16px;
-                letter-spacing: 1px;
-            }
-        """)
-        panel_lay.addWidget(self.display)
-
-        # Teclas
-        self.keys_widget = QWidget()
-        self.keys_widget.setStyleSheet("background: transparent;")
-        self.keys_lay = QVBoxLayout(self.keys_widget)
-        self.keys_lay.setContentsMargins(0, 0, 0, 0)
-        self.keys_lay.setSpacing(6)
-        panel_lay.addWidget(self.keys_widget)
-
-        # Hint
-        hint = QLabel("↕← → Navegar   ✕ Escribir   ○ Cancelar")
-        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        hint.setStyleSheet(
-            "color: rgba(255,255,255,0.3); font-size: 11px; background: transparent;")
-        panel_lay.addWidget(hint)
-
-        self._build_keys()
-
-        # Opacidad para animación
-        self._effect = QGraphicsOpacityEffect()
-        self._effect.setOpacity(0.0)
-        self.panel.setGraphicsEffect(self._effect)
-
-    def _build_keys(self):
-        # Limpiar layout anterior
-        while self.keys_lay.count():
-            item = self.keys_lay.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-        self._btns.clear()
-
-        layout = LAYOUTS["upper" if self._upper else "normal"]
-
-        for row_idx, row in enumerate(layout):
-            row_w = QWidget()
-            row_w.setStyleSheet("background: transparent;")
-            row_lay = QHBoxLayout(row_w)
-            row_lay.setContentsMargins(0, 0, 0, 0)
-            row_lay.setSpacing(5)
-            row_lay.addStretch()
-
-            btn_row = []
-            for col_idx, key in enumerate(row):
-                w = KEY_W.get(key, 50)
-                btn = QPushButton(key)
-                btn.setFixedHeight(42)
-                btn.setFixedWidth(w)
-                btn.setStyleSheet(self._key_style(key, False))
-                btn.clicked.connect(lambda _, k=key: self._press(k))
-                row_lay.addWidget(btn)
-                btn_row.append(btn)
-
-            row_lay.addStretch()
-            self.keys_lay.addWidget(row_w)
-            self._btns.append(btn_row)
-
-        self._highlight()
-
-    def _key_style(self, key: str, active: bool) -> str:
-        is_special = key in ("MAYUS","minús","⌫","ESPACIO","OK")
-        if active:
-            return f"""
-                QPushButton {{
-                    background: #D4AF37;
-                    border: none; border-radius: 8px;
-                    color: #000; font-size: {'13px' if is_special else '15px'};
-                    font-weight: 900;
-                }}
-            """
-        elif key == "OK":
-            return """
-                QPushButton {
-                    background: rgba(40,160,80,0.3);
-                    border: 1px solid rgba(40,160,80,0.6);
-                    border-radius: 8px; color: #4CAF50;
-                    font-size: 13px; font-weight: 700;
-                }
-                QPushButton:hover { background: rgba(40,160,80,0.5); }
-            """
-        elif is_special:
-            return """
-                QPushButton {
-                    background: rgba(255,255,255,0.1);
-                    border: 1px solid rgba(255,255,255,0.15);
-                    border-radius: 8px; color: rgba(255,255,255,0.7);
-                    font-size: 13px; font-weight: 600;
-                }
-                QPushButton:hover { background: rgba(212,175,55,0.2); color: #D4AF37; }
-            """
-        else:
-            return """
-                QPushButton {
-                    background: rgba(255,255,255,0.08);
-                    border: 1px solid rgba(255,255,255,0.1);
-                    border-radius: 8px; color: white;
-                    font-size: 15px; font-weight: 600;
-                }
-                QPushButton:hover { background: rgba(212,175,55,0.15); }
-            """
-
-    def _highlight(self):
-        for r, row in enumerate(self._btns):
-            for c, btn in enumerate(row):
-                key = btn.text()
-                active = (r == self._sel_row and c == self._sel_col)
-                btn.setStyleSheet(self._key_style(key, active))
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.overlay.setGeometry(0, 0, self.width(), self.height())
-        # Centrar panel en la parte inferior
-        pw = self.panel.width()
-        ph = self.panel.sizeHint().height()
-        x = (self.width() - pw) // 2
-        y = self.height() - ph - 40
-        self.panel.move(x, max(40, y))
-
-    # ── API pública ───────────────────────────────────────────────────────────
-
-    def open(self, initial_text: str = "", placeholder: str = ""):
-        self._text = initial_text
-        self._upper = False
-        self._sel_row = 4
-        self._sel_col = 3
-        self.display.setText(self._text)
-        self.display.setPlaceholderText(placeholder)
-        self._build_keys()
-        self.show(); self.raise_()
-        from PyQt6.QtCore import QPropertyAnimation, QEasingCurve
-        anim = QPropertyAnimation(self._effect, b"opacity")
-        anim.setDuration(200)
-        anim.setStartValue(0.0); anim.setEndValue(1.0)
-        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        anim.start(); self._anim = anim
-
-    def close_kb(self):
-        self.hide()
-
-    # ── Navegación con mando ──────────────────────────────────────────────────
-
-    def navigate(self, direction: str):
-        if direction == "UP":
-            if self._sel_row > 0:
-                self._sel_row -= 1
-                self._sel_col = min(self._sel_col, len(self._btns[self._sel_row])-1)
-        elif direction == "DOWN":
-            if self._sel_row < len(self._btns) - 1:
-                self._sel_row += 1
-                self._sel_col = min(self._sel_col, len(self._btns[self._sel_row])-1)
-        elif direction == "LEFT":
-            if self._sel_col > 0:
-                self._sel_col -= 1
-        elif direction == "RIGHT":
-            if self._sel_col < len(self._btns[self._sel_row]) - 1:
-                self._sel_col += 1
-        self._highlight()
-
-    def accept(self):
-        key = self._btns[self._sel_row][self._sel_col].text()
-        self._press(key)
-
-    def handle_gamepad_button(self, button: str):
-        if button == "ACCEPT": self.accept()
-        elif button == "BACK":
-            self.hide(); self.cancelled.emit()
-
-    def handle_gamepad_move(self, direction: str):
-        self.navigate(direction)
-
-    # ── Lógica de teclas ──────────────────────────────────────────────────────
-
-    def _press(self, key: str):
-        if key == "OK":
-            self.hide()
-            self.text_entered.emit(self._text)
-        elif key == "⌫":
-            self._text = self._text[:-1]
-            self.display.setText(self._text)
-            self.text_changed.emit(self._text)
-        elif key == "ESPACIO":
-            self._text += " "
-            self.display.setText(self._text)
-            self.text_changed.emit(self._text)
-        elif key in ("MAYUS", "minús"):
-            self._upper = not self._upper
-            self._build_keys()
-        else:
-            self._text += key
-            self.display.setText(self._text)
-            self.text_changed.emit(self._text)
+        x  = (self.width() - pw) // 2
+        y  = self.height() - ph - 30
+        self.panel.move(x, max(20, y))

@@ -4,10 +4,18 @@ Escribe los ajustes directamente en los archivos de configuración de cada emula
 """
 import json
 import re
+import sys
+import os
 from pathlib import Path
 from configparser import ConfigParser
 
-BASE = Path(r"C:\Manor Arcade\emulators")
+
+def _base_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent
+    return Path(os.path.dirname(os.path.abspath(__file__)))
+
+BASE = _base_dir() / "emulators"
 
 
 def _monitor_index(settings: dict) -> int:
@@ -43,8 +51,9 @@ def write_ps2(settings: dict):
     for sec, dup_keys in [
         ("EmuCore/GS", ["AspectRatio", "MaxAnisotropy", "VsyncEnable",
                         "Upscale_Multiplier", "Linear_Present_Mode"]),
-        ("UI", ["FullscreenMode"]),
+        ("UI", ["FullscreenMode", "HideMainWindowWhenRunning"]),
         ("EmuCore", ["EnableFastBoot"]),
+        ("Folders", ["Bios", "bios"]),   # limpiar antes de re-escribir con minúscula
     ]:
         for k in dup_keys:
             if cfg.has_option(sec, k):
@@ -79,17 +88,39 @@ def write_ps2(settings: dict):
     # Pantalla completa
     cfg.set("UI", "fullscreenmode",
             "1" if settings.get("fullscreen", True) else "0")
+    # Ocultar ventana principal de PCSX2 al correr un juego — sin esto
+    # la ventana principal queda visible encima del render y recorta la imagen
+    cfg.set("UI", "hidemainwindowwhenrunning", "true")
 
-    # Monitor de salida (PCSX2 usa índice en la sección UI)
-    cfg.set("UI", "FullscreenMonitor",
-            str(_monitor_index(settings)))
+    # Quitar el hotkey shutdownvm de PCSX2 — si está asignado, PCSX2 intenta
+    # un cierre "educado" (con diálogo de memoria) antes de que Manor Arcade
+    # lo cierre con taskkill /F, causando el aviso de tarjeta de memoria.
+    ensure("Hotkeys")
+    cfg.set("Hotkeys", "shutdownvm", "")
 
-    # Skip BIOS (Fast Boot)
+    # Monitor: PCSX2-Qt no tiene una clave ini para seleccionar monitor en fullscreen.
+    # El cambio de monitor se maneja vía _relocate_window_to_monitor en launcher.py.
+    # Sí limpiamos claves inútiles que escribimos en sesiones anteriores.
+    for stale in ("FullscreenMonitor", "MainWindowPosX", "MainWindowPosY"):
+        if cfg.has_option("UI", stale):
+            cfg.remove_option("UI", stale)
+
+    # Skip BIOS (Fast Boot) — también reforzado con --fastboot en launcher.py
     cfg.set("EmuCore", "enablefastboot",
             "true" if settings.get("skip_bios", True) else "false")
 
+    # Ruta de BIOS — siempre apunta a la carpeta portable
+    ensure("Folders")
+    cfg.set("Folders", "bios", str(_base_dir() / "bios" / "ps2"))
+
     with open(ini, "w", encoding="utf-8") as f:
         cfg.write(f)
+
+    # portable.ini junto al exe fuerza a PCSX2-QT a usar este directorio
+    # en vez de %APPDATA%\PCSX2\ — sin esto ignora nuestro PCSX2.ini
+    portable = BASE / "pcsx2" / "portable.ini"
+    if not portable.exists():
+        portable.write_text("", encoding="utf-8")
 
 
 # ── DuckStation (PS1) ─────────────────────────────────────────────────────────
@@ -140,22 +171,69 @@ def write_ps1(settings: dict):
                 "true" if settings.get("fullscreen", True) else "false")
         cfg.set("Display", "ExclusiveFullscreenControl", "-1")
 
-        # Monitor de salida
-        cfg.set("Display", "FullscreenMode",
-                f"@{_monitor_index(settings)}")
+        # Posición de ventana en el monitor correcto.
+        # DuckStation fullscreenea en el monitor donde está su ventana principal.
+        # Escribe en [UI] que es donde DuckStation guarda la posición real.
+        mon = _monitor_index(settings)
+        try:
+            from PyQt6.QtWidgets import QApplication
+            screens = QApplication.screens()
+            if mon < len(screens):
+                g = screens[mon].geometry()
+                if not cfg.has_section("UI"):
+                    cfg.add_section("UI")
+                x = str(g.x() + 40)
+                y = str(g.y() + 40)
+                # DuckStation escribe ambos formatos según versión; cubrimos los dos
+                cfg.set("UI", "MainWindowX", x)
+                cfg.set("UI", "MainWindowY", y)
+                cfg.set("UI", "mainwindowx", x)
+                cfg.set("UI", "mainwindowy", y)
+        except Exception:
+            pass
 
         cfg.set("BIOS", "patchfastboot",
                 "true" if settings.get("skip_bios", True) else "false")
 
-        # En portable, el BIOS está en bios\ps1 (ruta relativa funciona).
-        # En AppData, las rutas relativas se resuelven distinto — usar absoluta.
-        if "Manor Arcade" in str(ini) and "AppData" not in str(ini):
-            cfg.set("BIOS", "searchdirectory", r"..\..\bios\ps1")
-        elif "AppData" in str(ini):
-            cfg.set("BIOS", "searchdirectory", r"C:\Manor Arcade\bios\ps1")
+        bios_path = str(_base_dir() / "bios" / "ps1")
+        cfg.set("BIOS", "searchdirectory", bios_path)
 
         with open(ini, "w", encoding="utf-8") as f:
             cfg.write(f)
+
+    # Configura RetroArch + opciones de Beetle PSX HW
+    _write_retroarch_cfg(settings)
+    _write_beetle_psx_options(settings)
+
+
+def _write_beetle_psx_options(settings: dict):
+    """Escribe las opciones del core Beetle PSX HW en retroarch-core-options.cfg."""
+    opts_file = BASE / "retroarch" / "retroarch-core-options.cfg"
+    opts_file.parent.mkdir(parents=True, exist_ok=True)
+
+    lines = []
+    if opts_file.exists():
+        lines = opts_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+
+    def set_opt(key, value):
+        for i, line in enumerate(lines):
+            if line.startswith(key + " = "):
+                lines[i] = f'{key} = "{value}"'
+                return
+        lines.append(f'{key} = "{value}"')
+
+    res_map = {"1": "1x(native)", "2": "2x", "3": "3x", "4": "4x"}
+    set_opt("beetle_psx_hw_internal_resolution",
+            res_map.get(str(settings.get("resolution", "2")), "2x"))
+
+    set_opt("beetle_psx_hw_filter",
+            "bilinear" if settings.get("bilinear", True) else "nearest")
+
+    aspect_map = {"Auto": "corrected", "4:3": "4/3", "16:9": "16/9"}
+    set_opt("beetle_psx_hw_aspect_ratio",
+            aspect_map.get(settings.get("aspect", "Auto"), "corrected"))
+
+    opts_file.write_text("\n".join(lines), encoding="utf-8")
 
 
 # ── Snes9x (SNES) ────────────────────────────────────────────────────────────
@@ -191,18 +269,18 @@ def write_snes(settings: dict):
 
 
 def _write_retroarch_cfg(settings: dict):
-    """Escribe ajustes generales de RetroArch (monitor, fullscreen)
-    en retroarch.cfg. Se llama desde todos los sistemas que usan RetroArch."""
+    """Escribe ajustes generales de RetroArch en retroarch.cfg.
+    Se llama desde todos los sistemas que usan RetroArch como backend."""
     ra_cfg = BASE / "retroarch" / "retroarch.cfg"
+    ra_cfg.parent.mkdir(parents=True, exist_ok=True)
     if not ra_cfg.exists():
-        return
+        ra_cfg.write_text("", encoding="utf-8")
     try:
         content = ra_cfg.read_text(encoding="utf-8", errors="ignore")
 
         mon = _monitor_index(settings)
 
         def _set(key: str, value: str) -> str:
-            # Actualiza o agrega la clave
             pattern = rf'^({re.escape(key)}\s*=\s*).*$'
             replacement = rf'\g<1>"{value}"'
             new, n = re.subn(pattern, replacement, content, flags=re.MULTILINE)
@@ -221,6 +299,25 @@ def _write_retroarch_cfg(settings: dict):
         content = _set_num("video_monitor_index", mon)
         content = _set_num("video_fullscreen",
                            "true" if settings.get("fullscreen", True) else "false")
+        content = _set_num("video_smooth",
+                           "true" if settings.get("bilinear", True) else "false")
+
+        # Relación de aspecto
+        aspect = settings.get("aspect", "Auto")
+        if aspect == "4:3":
+            content = _set_num("video_aspect_ratio_auto", "false")
+            content = _set_num("video_aspect_ratio", "1.333333")
+        elif aspect == "16:9":
+            content = _set_num("video_aspect_ratio_auto", "false")
+            content = _set_num("video_aspect_ratio", "1.777778")
+        else:
+            content = _set_num("video_aspect_ratio_auto", "true")
+            content = _set_num("video_aspect_ratio", "-1")
+
+        base = _base_dir()
+        content = _set("savefile_directory",  str(base / "saves").replace("\\", "/"))
+        content = _set("savestate_directory", str(base / "saves").replace("\\", "/"))
+        content = _set("system_directory",    str(base / "bios" / "ps1").replace("\\", "/"))
 
         ra_cfg.write_text(content, encoding="utf-8")
     except Exception as e:
@@ -246,6 +343,7 @@ def write_n64(settings: dict):
 
     with open(cfg_path, "w", encoding="utf-8") as f:
         cfg.write(f)
+    _write_retroarch_cfg(settings)
 
 
 # ── Mesen (NES) ───────────────────────────────────────────────────────────────
@@ -318,6 +416,7 @@ def write_nes(settings: dict):
 
     json_path.write_text(
         json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    _write_retroarch_cfg(settings)
 
 
 # ── Dolphin (GameCube / Wii) ──────────────────────────────────────────────────
@@ -338,10 +437,18 @@ def write_gamecube(settings: dict):
             "True" if settings.get("fullscreen", True) else "False")
     cfg.set("Display", "RenderToMain", "False")
 
-    # Monitor de salida (Dolphin usa índice en Display)
+    # Monitor de salida: Dolphin respeta RenderWindowGeometry
     mon = _monitor_index(settings)
     cfg.set("Display", "FullscreenDisplayRes", "")
-    cfg.set("Display", "PhilosophyIndex", str(mon))
+    try:
+        from PyQt6.QtWidgets import QApplication
+        screens = QApplication.screens()
+        if mon < len(screens):
+            g = screens[mon].geometry()
+            cfg.set("Display", "RenderWindowXPos", str(g.x() + 40))
+            cfg.set("Display", "RenderWindowYPos", str(g.y() + 40))
+    except Exception:
+        pass
     cfg.set("Interface", "ConfirmStop", "False")
     cfg.set("Interface", "OnScreenDisplayMessages",
             "False" if not settings.get("osd", False) else "True")
@@ -573,9 +680,10 @@ def write_psp(settings: dict):
         if not cfg.has_section(sec):
             cfg.add_section(sec)
 
-    res_map = {"1x": "1", "2x": "2", "3x": "3", "4x": "4", "5x": "5"}
+    res_raw = str(settings.get("resolution", 2))
+    res_num = res_raw.split("x")[0].strip()
     cfg.set("Graphics", "InternalResolution",
-            res_map.get(settings.get("resolution", "2x"), "2"))
+            res_num if res_num.isdigit() else "2")
     cfg.set("Graphics", "FullScreen",
             "True" if settings.get("fullscreen", True) else "False")
     cfg.set("Graphics", "VSync",
@@ -607,7 +715,14 @@ def write_nds(settings: dict):
     set_key("ScreenFilter",
             "1" if settings.get("bilinear", True) else "0")
 
+    # Rutas de BIOS portables
+    bios_dir = _base_dir() / "bios" / "nds"
+    set_key("BIOS9Path",     str(bios_dir / "bios9.bin"))
+    set_key("BIOS7Path",     str(bios_dir / "bios7.bin"))
+    set_key("FirmwarePath",  str(bios_dir / "firmware.bin"))
+
     ini.write_text("\n".join(lines), encoding="utf-8")
+    _write_retroarch_cfg(settings)
 
 
 # ── mGBA (GBA) ────────────────────────────────────────────────────────────────
@@ -637,6 +752,7 @@ def write_gba(settings: dict):
 
     with open(ini, "w", encoding="utf-8") as f:
         cfg.write(f)
+    _write_retroarch_cfg(settings)
 
 
 def _write_retroarch_only(settings: dict):
@@ -668,7 +784,12 @@ def apply_settings(system_folder: str, settings: dict) -> bool:
         return False
     try:
         writer(settings)
+        skip = settings.get("skip_bios", "N/A")
+        mon  = settings.get("monitor",   "N/A")
+        print(f"[CONFIG] {system_folder}: skip_bios={skip}  monitor={mon}")
         return True
     except Exception as e:
+        import traceback
         print(f"[CONFIG] Error escribiendo config de {system_folder}: {e}")
+        traceback.print_exc()
         return False

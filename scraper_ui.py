@@ -111,12 +111,16 @@ class ConsoleToggle(QWidget):
 
 
 class ScraperPage(QWidget):
+    from PyQt6.QtCore import pyqtSignal as _sig
+    scraping_bg   = _sig(bool)   # True = empezó en background, False = terminó
+    scraping_done = _sig()       # scraping completado mientras estaba en BG
 
     def __init__(self, roms_root: Path, on_done_callback):
         super().__init__()
-        self.roms_root = roms_root
-        self.on_done   = on_done_callback
+        self.roms_root  = roms_root
+        self.on_done    = on_done_callback
         self._thread: ScraperThread | None = None
+        self._in_bg     = False   # True mientras corre sin el overlay visible
         self._settings = QSettings("ManorArcade", "Scraper")
         self._active   = self._detect_active()
         self._section  = 0   # 0=user 1=pass 2=consolas 3=iniciar 4=volver
@@ -687,7 +691,7 @@ class ScraperPage(QWidget):
         self._update_stats()
         self.btn_start.setEnabled(False)
         self.btn_stop.setEnabled(True)
-        self.btn_back.setEnabled(False)
+        self.btn_back.setEnabled(True)   # puede volver sin parar el scraping
         self._thread = ScraperThread(user, pwd, selected, self.roms_root)
         self._thread.progress.connect(self._on_progress)
         self._thread.log.connect(self._log)
@@ -699,8 +703,15 @@ class ScraperPage(QWidget):
 
     def _close(self):
         if self._thread and self._thread.isRunning():
-            self._thread.stop(); self._thread.wait(2000)
+            # Sigue en background — notificar a main para mostrar badge
+            self._in_bg = True
+            self.scraping_bg.emit(True)
         self.on_done()
+
+    def reattach_if_running(self):
+        """Llamar cuando el usuario reabre el scraper. Reconecta la UI al thread en curso."""
+        self._in_bg = False
+        self.scraping_bg.emit(False)
 
     def _update_stats(self):
         c = getattr(self, "_counts", {"found":0,"covers":0,"videos":0,"miss":0})
@@ -743,3 +754,10 @@ class ScraperPage(QWidget):
         self.lbl_status.setText("✅  Completado")
         self.lbl_game.setText("Portadas y videos descargados")
         self._refresh_focus()
+        if self._in_bg:
+            self._in_bg = False
+            self.scraping_bg.emit(False)
+            self.scraping_done.emit()
+
+    def is_scraping(self) -> bool:
+        return bool(self._thread and self._thread.isRunning())

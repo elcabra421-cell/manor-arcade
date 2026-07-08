@@ -2,7 +2,15 @@
 settings_screen.py — Ajustes completos por emulador + opciones generales.
 """
 import json
+import sys
+import os
 from pathlib import Path
+
+
+def _base_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent
+    return Path(os.path.dirname(os.path.abspath(__file__)))
 from theme_manager import THEME, THEMES
 from theme_background import ThemeBackground
 from PyQt6.QtWidgets import (
@@ -76,7 +84,7 @@ def get_launch_command(system_folder: str, rom_path: str) -> list[str]:
     """Construye el comando de lanzamiento según los ajustes guardados."""
     settings  = load_settings()
     emu_cfg   = settings.get("emulators", {}).get(system_folder, {})
-    base      = Path(r"C:\Manor Arcade\emulators")
+    base      = _base_dir() / "emulators"
 
     # Ruta del ejecutable
     custom_path = emu_cfg.get("path", "")
@@ -125,6 +133,7 @@ class EmulatorCard(QWidget):
                  exe_name: str, has_fs: bool, has_skip: bool):
         super().__init__()
         self.folder = folder
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             EmulatorCard {{
                 background: {THEME['bg_card']};
@@ -136,17 +145,21 @@ class EmulatorCard(QWidget):
         root.setContentsMargins(18, 16, 18, 16)
         root.setSpacing(10)
 
-        # ── Cabecera: nombre + ruta ───────────────────────────────────────────
+        # ── Cabecera: nombre + estado ─────────────────────────────────────────
         top = QHBoxLayout()
+        top.setSpacing(10)
+
         name = QLabel(display)
         name.setStyleSheet(
-            f"color: {THEME['accent']}; font-size: 14px; font-weight: 700; background: transparent;")
+            f"color: {THEME['text_primary']}; font-size: 14px; font-weight: 700; background: transparent;")
         top.addWidget(name)
         top.addStretch()
 
         self.status = QLabel()
-        self.status.setFixedSize(20, 20)
+        self.status.setFixedHeight(22)
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status.setStyleSheet(
+            "font-size: 11px; font-weight: 700; padding: 0 10px; border-radius: 11px; background: transparent;")
         top.addWidget(self.status)
         root.addLayout(top)
 
@@ -160,9 +173,9 @@ class EmulatorCard(QWidget):
         self.path_input = QLineEdit()
         self.path_input.setFixedHeight(34)
         self.path_input.setPlaceholderText(
-            str(Path(r"C:\Manor Arcade\emulators") / emu_dir / exe_name))
+            str(_base_dir() / "emulators" / emu_dir / exe_name))
         self.path_input.setText(
-            str(Path(r"C:\Manor Arcade\emulators") / emu_dir / exe_name))
+            str(_base_dir() / "emulators" / emu_dir / exe_name))
         self.path_input.setStyleSheet(f"""
             QLineEdit {{
                 background: {THEME['bg_main']}; border: none;
@@ -274,21 +287,29 @@ class EmulatorCard(QWidget):
     def _update_status(self, *_):
         p = self.path_input.text()
         if Path(p).exists():
-            self.status.setText("✅")
+            self.status.setText("● Listo")
             self.status.setToolTip("Emulador encontrado")
+            self.status.setStyleSheet(
+                "color: #4CAF50; font-size: 11px; font-weight: 700; "
+                "padding: 0 10px; border-radius: 11px; background: rgba(76,175,80,0.12);")
             self.setStyleSheet(f"""
                 EmulatorCard {{
                     background: {THEME['bg_card']};
                     border-radius: 16px;
+                    border-left: 3px solid #4CAF50;
                 }}
             """)
         else:
-            self.status.setText("❌")
-            self.status.setToolTip("No encontrado — descarga el emulador")
+            self.status.setText("● Sin emulador")
+            self.status.setToolTip("No encontrado — cambia la ruta o descarga el emulador")
+            self.status.setStyleSheet(
+                "color: #DC6060; font-size: 11px; font-weight: 700; "
+                "padding: 0 10px; border-radius: 11px; background: rgba(220,60,60,0.10);")
             self.setStyleSheet(f"""
                 EmulatorCard {{
                     background: {THEME['bg_card']};
                     border-radius: 16px;
+                    border-left: 3px solid rgba(220,60,60,0.7);
                 }}
             """)
 
@@ -349,8 +370,8 @@ class SettingsScreen(QWidget):
         self._general_only = enabled
         if enabled:
             self.tabs.tabBar().setVisible(False)
-            self._current_tab = 1
-            self.tabs.setCurrentIndex(1)
+            self._current_tab = 0
+            self.tabs.setCurrentIndex(0)
             # Ocultar hints en modo compacto
             if hasattr(self, "_footer_hints"):
                 self._footer_hints.setVisible(False)
@@ -398,24 +419,32 @@ class SettingsScreen(QWidget):
 
         # ── Tabs ──────────────────────────────────────────────────────────
         self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().setDrawBase(False)
         self.tabs.setStyleSheet(f"""
             QTabWidget::pane {{
-                background: transparent; border: none;
+                background: transparent;
+                border: none;
+            }}
+            QTabBar {{
+                background: {THEME['bg_card']};
             }}
             QTabBar::tab {{
-                background: {THEME['bg_card']}; border: none;
-                border-radius: 8px; color: {THEME['text_dim']};
+                background: transparent;
+                border: none;
+                border-bottom: 2px solid transparent;
+                color: {THEME['text_dim']};
                 font-size: 12px; font-weight: 600;
-                padding: 8px 18px; margin: 8px 4px 0 4px;
+                padding: 12px 22px; margin: 0;
             }}
             QTabBar::tab:selected {{
-                background: {THEME['accent_dim']}; color: {THEME['accent']};
+                color: {THEME['accent']};
+                border-bottom: 2px solid {THEME['accent']};
             }}
             QTabBar::tab:hover {{ color: {THEME['text_primary']}; }}
         """)
-        self.tabs.addTab(self._build_emulators_tab(), "🎮  Emuladores")
-        self.tabs.addTab(self._build_general_tab(),   "🔧  General")
-        self.tabs.addTab(self._build_roms_tab(),      "📁  ROMs")
+        self.tabs.addTab(self._build_general_tab(), "🔧  General")
+        self.tabs.addTab(self._build_roms_tab(),    "📁  ROMs")
         root.addWidget(self.tabs, stretch=1)
 
         # ── Footer único ──────────────────────────────────────────────────
@@ -431,7 +460,7 @@ class SettingsScreen(QWidget):
 
         from controller_hints import ControllerHints as CH
         self._footer_hints = CH([
-            ("↕", "Navegar"), ("X", "Activar"), ("O", "Volver"), ("T", "Guardar")
+            ("LS", "Navegar"), ("X", "Activar"), ("O", "Volver"), ("T", "Guardar")
         ])
         self._footer_hints.setStyleSheet("background:transparent;")
         fl.addWidget(self._footer_hints, stretch=1)
@@ -447,20 +476,40 @@ class SettingsScreen(QWidget):
     def _build_emulators_tab(self) -> QWidget:
         page = QWidget(); page.setStyleSheet("background: transparent;")
         lay  = QVBoxLayout(page)
-        lay.setContentsMargins(16, 12, 16, 12)
-        lay.setSpacing(8)
+        lay.setContentsMargins(20, 14, 20, 14)
+        lay.setSpacing(10)
 
-        info = QLabel(
-            "Cada tarjeta muestra el estado del emulador (✅ encontrado / ❌ no encontrado). "
+        info_card = QWidget()
+        info_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        info_card.setStyleSheet(f"""
+            QWidget {{
+                background: {THEME['accent_dim']};
+                border-radius: 12px;
+                border-left: 3px solid {THEME['accent']};
+            }}
+        """)
+        info_inner = QHBoxLayout(info_card)
+        info_inner.setContentsMargins(16, 10, 16, 10)
+        info_lbl = QLabel(
+            "Configura la ruta de cada emulador. El borde verde indica que está listo. "
             "Usa 📂 para buscar el .exe si está en otra carpeta.")
-        info.setWordWrap(True)
-        info.setStyleSheet(
-            f"color: {THEME['text_dim']}; font-size: 11px; background: transparent;")
-        lay.addWidget(info)
+        info_lbl.setWordWrap(True)
+        info_lbl.setStyleSheet(f"color:{THEME['text_secondary']}; font-size:11px; background:transparent;")
+        info_inner.addWidget(info_lbl)
+        lay.addWidget(info_card)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("background: transparent; border: none;")
+        scroll.setStyleSheet("""
+            QScrollArea { background: transparent; border: none; }
+            QScrollBar:vertical {
+                background: rgba(255,255,255,0.04); width: 4px; border-radius: 2px; margin: 0;
+            }
+            QScrollBar::handle:vertical {
+                background: rgba(212,175,55,0.4); border-radius: 2px; min-height: 30px;
+            }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+        """)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         container = QWidget(); container.setStyleSheet("background: transparent;")
@@ -515,14 +564,28 @@ class SettingsScreen(QWidget):
         # ── Helpers ───────────────────────────────────────────────────────
 
         def _section_hdr(icon: str, title: str) -> QWidget:
-            w = QLabel(f"{icon}  {title}")
-            w.setStyleSheet(f"""
-                color: {THEME['text_dim']};
-                font-size: 10px; font-weight: 700;
+            w = QWidget()
+            w.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            w.setFixedHeight(28)
+            hl = QHBoxLayout(w)
+            hl.setContentsMargins(0, 0, 0, 0)
+            hl.setSpacing(8)
+
+            bar = QWidget()
+            bar.setFixedSize(3, 16)
+            bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            bar.setStyleSheet(f"background:{THEME['accent']}; border-radius:2px;")
+            hl.addWidget(bar, alignment=Qt.AlignmentFlag.AlignVCenter)
+
+            lbl = QLabel(f"{icon}  {title}")
+            lbl.setStyleSheet(f"""
+                color: {THEME['text_secondary']};
+                font-size: 11px; font-weight: 700;
                 letter-spacing: 2px;
                 background: transparent;
-                padding: 6px 4px 4px 4px;
             """)
+            hl.addWidget(lbl)
+            hl.addStretch()
             return w
 
         def _card_widget() -> QWidget:
@@ -532,7 +595,6 @@ class SettingsScreen(QWidget):
                 QWidget {{
                     background: {THEME['bg_card']};
                     border-radius: 16px;
-                    border: 1px solid rgba(255,255,255,0.05);
                 }}
             """)
             return w
@@ -690,8 +752,22 @@ class SettingsScreen(QWidget):
         r_intro   = _nav_row("Video de intro",       self.chk_intro,      "Animación al arrancar Manor Arcade")
         r_ascrape = _nav_row("Sugerir portadas",      self.chk_autoscrape, "Pregunta al iniciar si faltan portadas")
         r_kiosk   = _nav_row("Modo kiosco",           self.chk_kiosk,      "Solo Manor Arcade visible en pantalla")
-        lay.addWidget(_add_card_section([r_intro, r_ascrape, r_kiosk]))
-        self._general_nav_items += [(self.chk_intro,"check"), (self.chk_autoscrape,"check"), (self.chk_kiosk,"check")]
+
+        self.intro_vol_val = QLabel("70%")
+        self.intro_vol_val.setFixedWidth(36)
+        self.intro_vol_val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.intro_vol_val.setStyleSheet(
+            f"color:{THEME['accent']}; font-size:12px; font-weight:700; background:transparent;")
+        self.intro_vol_slider = QSlider(Qt.Orientation.Horizontal)
+        self.intro_vol_slider.setRange(0, 100)
+        self.intro_vol_slider.setValue(70)
+        self.intro_vol_slider.setStyleSheet(self._slider_style())
+        self.intro_vol_slider.valueChanged.connect(lambda v: self.intro_vol_val.setText(f"{v}%"))
+        r_ivol = _slider_row("Volumen de intro", self.intro_vol_slider, self.intro_vol_val, "Volumen del video al arrancar")
+
+        lay.addWidget(_add_card_section([r_intro, r_ivol, r_ascrape, r_kiosk]))
+        self._general_nav_items += [(self.chk_intro,"check"), (self.intro_vol_slider,"slider"),
+                                    (self.chk_autoscrape,"check"), (self.chk_kiosk,"check")]
 
         # ── TEMA VISUAL ───────────────────────────────────────────────────
         lay.addWidget(_section_hdr("🎨", "TEMA VISUAL"))
@@ -748,9 +824,12 @@ class SettingsScreen(QWidget):
         """Crea una tarjeta flotante con título de sección y devuelve
         {'card': widget, 'layout': layout interno para agregar contenido}."""
         card = QWidget()
+        card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         card.setStyleSheet(f"""
-            background: {THEME['bg_card']};
-            border-radius: 16px;
+            QWidget {{
+                background: {THEME['bg_card']};
+                border-radius: 16px;
+            }}
         """)
         lay = QVBoxLayout(card)
         lay.setContentsMargins(18, 16, 18, 16)
@@ -981,10 +1060,8 @@ class SettingsScreen(QWidget):
             self._theme_dlg = None
             dlg.accept()
             THEME.set_theme(key)
+            self._theme_changed_pending = True
             self._save()
-            from PyQt6.QtCore import QTimer
-            import sys, os
-            QTimer.singleShot(300, lambda: os.execv(sys.executable, [sys.executable] + sys.argv))
 
         def _navigate(direction: str):
             if direction in ("LEFT", "UP"):
@@ -1033,55 +1110,152 @@ class SettingsScreen(QWidget):
                 name_lbl.setText(f"{check}{data['name']}")
 
     def _build_roms_tab(self) -> QWidget:
-        page = QWidget(); page.setStyleSheet("background: transparent;")
-        lay  = QVBoxLayout(page)
-        lay.setContentsMargins(20, 14, 20, 14)
-        lay.setSpacing(10)
+        import subprocess
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
 
-        info = QLabel("Organiza tus ROMs en estas carpetas dentro de C:\\Manor Arcade\\roms\\")
-        info.setWordWrap(True)
-        info.setStyleSheet(
-            f"color: {THEME['text_dim']}; font-size: 11px; background: transparent; padding-bottom: 8px;")
-        lay.addWidget(info)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setStyleSheet("""
+            QScrollArea { background: transparent; border: none; }
+            QScrollBar:vertical {
+                background: rgba(255,255,255,0.04); width: 4px; border-radius: 2px; margin: 0;
+            }
+            QScrollBar::handle:vertical {
+                background: rgba(212,175,55,0.4); border-radius: 2px; min-height: 30px;
+            }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+        """)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
-        base = Path("roms")
-        for display, folder, _, _, _, _ in SYSTEMS:
-            row = QWidget()
-            row.setStyleSheet(f"""
-                background: {THEME['bg_card']};
+        container = QWidget()
+        container.setStyleSheet("background: transparent;")
+        lay = QVBoxLayout(container)
+        lay.setContentsMargins(24, 16, 24, 20)
+        lay.setSpacing(6)
+
+        roms_root = _base_dir() / "roms"
+
+        # Cabecera informativa
+        info_card = QWidget()
+        info_card.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        info_card.setStyleSheet(f"""
+            QWidget {{
+                background: {THEME['accent_dim']};
                 border-radius: 12px;
+                border-left: 3px solid {THEME['accent']};
+            }}
+        """)
+        info_lay = QHBoxLayout(info_card)
+        info_lay.setContentsMargins(16, 12, 16, 12)
+        info_lbl = QLabel(f"📂  Carpeta raíz de ROMs:  <span style='font-family:Consolas;'>{roms_root}</span>")
+        info_lbl.setTextFormat(Qt.TextFormat.RichText)
+        info_lbl.setWordWrap(True)
+        info_lbl.setStyleSheet(f"color:{THEME['text_secondary']}; font-size:11px; background:transparent;")
+        info_lay.addWidget(info_lbl, stretch=1)
+
+        btn_open_root = QPushButton("Abrir")
+        btn_open_root.setFixedSize(64, 30)
+        btn_open_root.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn_open_root.setStyleSheet(f"""
+            QPushButton {{
+                background: {THEME['accent']}; border: none; border-radius: 8px;
+                color: #000; font-size: 11px; font-weight: 700;
+            }}
+            QPushButton:hover {{ background: {THEME['accent_hover']}; }}
+        """)
+        btn_open_root.clicked.connect(
+            lambda: subprocess.Popen(f'explorer "{roms_root}"', shell=True))
+        info_lay.addWidget(btn_open_root)
+        lay.addWidget(info_card)
+        lay.addSpacing(8)
+
+        base = _base_dir() / "roms"
+        for display, folder, _, _, _, _ in SYSTEMS:
+            folder_path = base / folder
+            exists = folder_path.exists()
+            rom_files = []
+            if exists:
+                try:
+                    rom_files = [f for f in folder_path.iterdir() if f.is_file()]
+                except Exception:
+                    pass
+
+            row = QWidget()
+            row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+            row.setFixedHeight(56)
+            row.setStyleSheet(f"""
+                QWidget {{
+                    background: {THEME['bg_card']};
+                    border-radius: 12px;
+                }}
             """)
             row_lay = QHBoxLayout(row)
-            row_lay.setContentsMargins(14, 10, 14, 10)
+            row_lay.setContentsMargins(16, 0, 12, 0)
+            row_lay.setSpacing(12)
 
-            name = QLabel(display)
-            name.setFixedWidth(160)
-            name.setStyleSheet(
-                f"color: {THEME['text_primary']}; font-size: 12px; "
-                f"font-weight: 600; background: transparent;")
+            # Icono de estado
+            state_dot = QLabel("●")
+            state_dot.setFixedWidth(14)
+            color = "#4CAF50" if (exists and rom_files) else ("#E8A020" if exists else THEME['text_dim'])
+            state_dot.setStyleSheet(f"color:{color}; font-size:10px; background:transparent;")
+            row_lay.addWidget(state_dot)
 
-            path = QLabel(f"roms\\{folder}\\")
-            path.setStyleSheet(
-                f"color: {THEME['text_dim']}; font-size: 11px; "
-                f"font-family: 'Consolas', monospace; background: transparent;")
+            # Nombre del sistema
+            name_lbl = QLabel(display)
+            name_lbl.setFixedWidth(150)
+            name_lbl.setStyleSheet(
+                f"color:{THEME['text_primary']}; font-size:13px; font-weight:600; background:transparent;")
+            row_lay.addWidget(name_lbl)
 
-            exists = (base / folder).exists()
-            if exists:
-                files = [f for f in (base / folder).iterdir()
-                         if f.is_file()]
-                status = QLabel(f"✅  {len(files)} ROMs")
-                status.setStyleSheet(
-                    "color: #4CAF50; font-size: 11px; background: transparent;")
+            # Ruta
+            path_lbl = QLabel(f"roms/{folder}/")
+            path_lbl.setStyleSheet(
+                f"color:{THEME['text_dim']}; font-size:11px; "
+                f"font-family:'Consolas',monospace; background:transparent;")
+            row_lay.addWidget(path_lbl, stretch=1)
+
+            # Conteo
+            if exists and rom_files:
+                count_lbl = QLabel(f"{len(rom_files)} ROMs")
+                count_lbl.setStyleSheet("color:#4CAF50; font-size:11px; font-weight:600; background:transparent;")
+            elif exists:
+                count_lbl = QLabel("Vacía")
+                count_lbl.setStyleSheet(f"color:{THEME['text_dim']}; font-size:11px; background:transparent;")
             else:
-                status = QLabel("📁  Vacía")
-                status.setStyleSheet(
-                    f"color: {THEME['text_dim']}; font-size: 11px; background: transparent;")
-            status.setFixedWidth(100)
+                count_lbl = QLabel("Sin carpeta")
+                count_lbl.setStyleSheet(f"color:{THEME['text_dim']}; font-size:11px; background:transparent;")
+            count_lbl.setFixedWidth(80)
+            row_lay.addWidget(count_lbl)
 
-            row_lay.addWidget(name); row_lay.addWidget(path, stretch=1); row_lay.addWidget(status)
+            # Botón abrir
+            btn_folder = QPushButton("📂")
+            btn_folder.setFixedSize(34, 34)
+            btn_folder.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn_folder.setToolTip(f"Abrir {folder_path}")
+            btn_folder.setStyleSheet(f"""
+                QPushButton {{
+                    background: {THEME['accent_dim']}; border: none;
+                    border-radius: 10px; font-size: 14px;
+                }}
+                QPushButton:hover {{ background: {THEME['bg_card_hover']}; }}
+            """)
+            fp = str(folder_path)
+            btn_folder.clicked.connect(
+                lambda _, p=fp: (
+                    Path(p).mkdir(parents=True, exist_ok=True),
+                    subprocess.Popen(f'explorer "{p}"', shell=True)
+                ))
+            row_lay.addWidget(btn_folder)
+
             lay.addWidget(row)
 
         lay.addStretch()
+        scroll.setWidget(container)
+        outer.addWidget(scroll, stretch=1)
         return page
 
     # ── Helpers ───────────────────────────────────────────────────────────────
@@ -1153,8 +1327,11 @@ class SettingsScreen(QWidget):
         self.music_vol_slider.setValue(int(g.get("music_volume", 0.5) * 100))
         self.chk_vpreview.setChecked(g.get("video_preview", True))
         self.chk_intro.setChecked(g.get("intro", True))
+        self.intro_vol_slider.setValue(int(g.get("intro_volume", 0.7) * 100))
         self.chk_autoscrape.setChecked(g.get("auto_scrape", True))
         self.delay_slider.setValue(int(g.get("video_delay", 2.0) * 10))
+        if hasattr(self, "chk_kiosk"):
+            self.chk_kiosk.setChecked(g.get("kiosk", False))
 
     def _save(self):
         data = load_settings()
@@ -1166,8 +1343,10 @@ class SettingsScreen(QWidget):
             "music_volume":  self.music_vol_slider.value() / 100,
             "video_preview": self.chk_vpreview.isChecked(),
             "intro":         self.chk_intro.isChecked(),
+            "intro_volume":  self.intro_vol_slider.value() / 100,
             "auto_scrape":   self.chk_autoscrape.isChecked(),
             "video_delay":   self.delay_slider.value() / 10,
+            "kiosk":         self.chk_kiosk.isChecked() if hasattr(self, "chk_kiosk") else False,
         }
         save_settings(data)
         # Modo kiosco
@@ -1250,7 +1429,7 @@ class SettingsScreen(QWidget):
     def _switch_tab(self, delta: int):
         if not hasattr(self, "tabs"): return
         if self._general_only: return
-        new_idx = max(0, min(2, self._current_tab + delta))
+        new_idx = max(0, min(1, self._current_tab + delta))
         if new_idx != self._current_tab:
             self._current_tab = new_idx
             self.tabs.setCurrentIndex(new_idx)
@@ -1261,7 +1440,7 @@ class SettingsScreen(QWidget):
     def _refresh_nav_items(self):
         """Selecciona la lista de navegación correspondiente a la pestaña activa,
         agregando solo los botones visibles al final."""
-        if self._current_tab == 1:  # General
+        if self._current_tab == 0:  # General
             base = list(self._general_nav_items)
         else:
             base = []

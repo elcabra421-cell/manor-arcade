@@ -40,40 +40,66 @@ DISPLAY_NAMES = {
 }
 
 
+# ── Caché con invalidación por mtime ─────────────────────────────────────────
+# Formato: system_name → (mtime_float, games_list)
+# Si la carpeta no cambió (mismo mtime) devuelve el resultado anterior
+# al instante sin tocar el disco. Invalida automáticamente cuando se
+# añaden/quitan ROMs.
+_scan_cache: dict[str, tuple[float, list[dict]]] = {}
+
+
 def scan_games(system_name: str) -> list[dict]:
     """Escanea la carpeta del sistema y devuelve lista de juegos.
     Busca tanto en la carpeta raíz como en subcarpetas de un nivel
-    (útil para juegos de PS2/GameCube/Wii que tienen su propio directorio)."""
-    games = []
+    (útil para juegos de PS2/GameCube/Wii que tienen su propio directorio).
+    Resultados cacheados por mtime — segunda llamada es O(1)."""
     folder = ROMS_FOLDER / system_name
 
     if not folder.exists():
-        return games
+        return []
 
+    # Intentar invalidar por mtime antes de escanear
+    try:
+        mtime = folder.stat().st_mtime
+        cached = _scan_cache.get(system_name)
+        if cached is not None and cached[0] == mtime:
+            return cached[1]
+    except OSError:
+        pass
+
+    games: list[dict] = []
     valid_ext = EXTENSIONS.get(system_name, [])
-    seen = set()  # evitar duplicados si hay cue+bin del mismo juego
+    seen: set[str] = set()
 
     def _add(file: Path):
         key = file.stem.lower()
         if key not in seen:
             seen.add(key)
-            games.append({
-                "title": file.stem,
-                "rom":   str(file),
-            })
+            games.append({"title": file.stem, "rom": str(file)})
 
-    # Archivos directos en la carpeta del sistema
     for file in folder.iterdir():
         if file.is_file() and file.suffix.lower() in valid_ext:
             _add(file)
-        # Subcarpeta de un nivel: buscar el ISO/BIN principal dentro
         elif file.is_dir():
             for sub in file.iterdir():
                 if sub.is_file() and sub.suffix.lower() in valid_ext:
                     _add(sub)
-                    break  # un archivo por carpeta (el primero válido)
+                    break
 
-    return sorted(games, key=lambda x: x["title"].lower())
+    result = sorted(games, key=lambda x: x["title"].lower())
+    try:
+        _scan_cache[system_name] = (folder.stat().st_mtime, result)
+    except OSError:
+        pass
+    return result
+
+
+def invalidate_scan_cache(system_name: str | None = None):
+    """Fuerza re-escaneo en la próxima llamada. Llamar tras añadir/quitar ROMs."""
+    if system_name:
+        _scan_cache.pop(system_name, None)
+    else:
+        _scan_cache.clear()
 
 
 def get_all_systems() -> list[str]:
