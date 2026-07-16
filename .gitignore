@@ -1,9 +1,38 @@
-﻿*.zip
+# Build
 dist/
-assets/covers/
-assets/videos/
-roms/
-data/
-emulators/
+build/
+*.zip
+*.spec
+
+# Python
 __pycache__/
 *.pyc
+*.pyo
+
+# Assets pesados
+assets/covers/
+assets/videos/
+assets/music/
+assets/fondos/
+assets/intro/
+
+# Datos de usuario
+data/
+saves/
+
+# Emuladores y BIOS
+emulators/
+bios/
+roms/
+
+# Archivos de sistema / instaladores
+VC_redist.x64.exe
+vc_redist.x64.exe
+settings.ini
+
+# Código fuente Python
+*.py
+
+# Otros
+Manual_Manor_Arcade.pdf
+server_files/
